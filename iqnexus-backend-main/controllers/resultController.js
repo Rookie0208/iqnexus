@@ -21,7 +21,9 @@ import {
   isKgResponseRow,
   normalizeAnswerKeyMap,
   scoreKgRow,
+  validateKgResponseCells,
 } from "../utils/scoreKgResponses.js";
+import { ZERO_RANKS, isAbsentAttendance } from "../utils/resultRankHelpers.js";
 import { getResultSections } from "../utils/resultSections.js";
 import {
   resolveCalendarYear,
@@ -305,6 +307,24 @@ export const uploadResult = async (req, res) => {
             continue;
           }
 
+          const totalQ =
+            keyBundle.scoringPattern?.totalQuestions ||
+            Object.keys(keyBundle.map).length ||
+            0;
+          if (!isAbsentAttendance(attendance)) {
+            const invalidCells = validateKgResponseCells(row, totalQ);
+            if (invalidCells.length > 0) {
+              errorCount++;
+              errors.push({
+                rollNo,
+                error:
+                  "Invalid response: only A or B allowed in question columns (blank = unattempted)",
+                invalidResponses: invalidCells,
+              });
+              continue;
+            }
+          }
+
           const scored = scoreKgRow({
             row,
             answerKeyMap: keyBundle.map,
@@ -397,8 +417,20 @@ export const uploadResult = async (req, res) => {
         let passOrFail = "FAIL";
         if (attendance === "PRESENT" && total.percentage >= qualifyingPercentage) {
           passOrFail = "PASS";
-        } else if (attendance === "ABSENT" || attendance === "DISQUALIFIED") {
+        } else if (isAbsentAttendance(attendance)) {
           passOrFail = attendance;
+        }
+
+        if (isAbsentAttendance(attendance)) {
+          total = {
+            ...total,
+            score: 0,
+            rank: 0,
+            percentage: 0,
+            percentile: 0,
+            correctCount: 0,
+            unAttempted: total?.totalCount ?? total?.unAttempted ?? 0,
+          };
         }
 
         // Update student record
@@ -414,6 +446,10 @@ export const uploadResult = async (req, res) => {
           [`result.${effectiveResultKey}.total`]: total,
           [`result.${effectiveResultKey}.passOrFail`]: passOrFail,
         };
+        if (isAbsentAttendance(attendance)) {
+          resultSet[`result.${effectiveResultKey}.ranks`] = { ...ZERO_RANKS };
+          resultSet[`result.${effectiveResultKey}.percentileScore`] = 0;
+        }
         if (scoredSections) {
           resultSet[`result.${effectiveResultKey}.sections`] = scoredSections;
         }
@@ -859,11 +895,24 @@ export const getAllResults = async (req, res) => {
         countrySchoolCodes = countrySchools;
       }
 
-      // Calculate all ranks in parallel for performance
-      // Only calculate ranks for PRESENT students - ABSENT students get 0 ranks
       let intlRank = 0, nationalRank = 0, cityRank = 0, schoolRank = 0, classRank = 0, sectionRank = 0;
-      
-      if (resultData?.attendance === "PRESENT" && studentScore > 0) {
+      const stored = resultData?.ranks;
+      const hasStored =
+        stored &&
+        (stored.internationalRank > 0 ||
+          stored.nationalRank > 0 ||
+          stored.schoolRank > 0);
+
+      if (isAbsentAttendance(resultData?.attendance)) {
+        // ranks stay 0
+      } else if (hasStored) {
+        intlRank = stored.internationalRank || 0;
+        nationalRank = stored.nationalRank || 0;
+        cityRank = stored.cityRank || 0;
+        schoolRank = stored.schoolRank || 0;
+        classRank = stored.classRank || 0;
+        sectionRank = stored.sectionRank || 0;
+      } else if (resultData?.attendance === "PRESENT" && studentScore > 0) {
         [intlRank, nationalRank, cityRank, schoolRank, classRank, sectionRank] = await Promise.all([
           // International Rank - All students globally
           calculateGlobalRank(studentScore, {}),
@@ -896,7 +945,9 @@ export const getAllResults = async (req, res) => {
         country: studentCountry,
         subject: subject || 'N/A',
         examDate: resultData?.examDate || '',
-        attendance: resultData?.attendance || 'N/A',
+        attendance: isAbsentAttendance(resultData?.attendance)
+          ? 'Absent'
+          : resultData?.attendance || 'N/A',
         score: studentScore,
         percentage: resultData?.total?.percentage ?? 0,
         correctCount: resultData?.total?.correctCount ?? 0,
@@ -1072,10 +1123,24 @@ export const exportResultsToExcel = async (req, res) => {
         countrySchoolCodes = countrySchools;
       }
 
-      // Calculate all ranks in parallel
       let intlRank = 0, nationalRank = 0, cityRank = 0, schRank = 0, clsRank = 0, secRank = 0;
+      const stored = resultData?.ranks;
+      const hasStored =
+        stored &&
+        (stored.internationalRank > 0 ||
+          stored.nationalRank > 0 ||
+          stored.schoolRank > 0);
 
-      if (resultData?.attendance === "PRESENT" && studentScore > 0) {
+      if (isAbsentAttendance(resultData?.attendance)) {
+        // zeros
+      } else if (hasStored) {
+        intlRank = stored.internationalRank || 0;
+        nationalRank = stored.nationalRank || 0;
+        cityRank = stored.cityRank || 0;
+        schRank = stored.schoolRank || 0;
+        clsRank = stored.classRank || 0;
+        secRank = stored.sectionRank || 0;
+      } else if (resultData?.attendance === "PRESENT" && studentScore > 0) {
         [intlRank, nationalRank, cityRank, schRank, clsRank, secRank] = await Promise.all([
           calculateGlobalRank(studentScore, {}),
           countrySchoolCodes.length > 0

@@ -115,6 +115,8 @@ services:
     image: mongo:7.0
     container_name: iqnexus-mongodb
     restart: unless-stopped
+    ports:
+      - "27017:27017"
     expose:
       - "27017"
     volumes:
@@ -148,7 +150,7 @@ services:
       - iqnexus-network
     volumes:
       - ./iqnexus-backend-main:/app
-      - /app/node_modules
+      - backend_node_modules:/app/node_modules
 
   # Client Application
   client:
@@ -194,3 +196,4 @@ networks:
 
 volumes:
   mongodb_data:
+  backend_node_modules:

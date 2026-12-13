@@ -59,6 +59,9 @@ export function normalizeAnswerKeyMap(questions) {
   return map;
 }
 
+/** KG response sheets allow only A/B in Q cells (spec). */
+export const KG_ALLOWED_RESPONSES = new Set(["A", "B"]);
+
 function readResponse(row, qNum) {
   for (const [k, v] of Object.entries(row || {})) {
     if (new RegExp(`^(p|q)\\s*${qNum}$`, "i").test(String(k).trim())) {
@@ -77,6 +80,24 @@ function pct(score, max) {
 
 function findSectionForQuestion(pattern, q) {
   return pattern.sections.find((s) => q >= s.from && q <= s.to) || null;
+}
+
+/**
+ * Validate filled Q cells — blank is OK; only A/B allowed when filled.
+ * @returns {{ question: number, value: string }[]}
+ */
+export function validateKgResponseCells(row, totalQuestions) {
+  const n = Number(totalQuestions);
+  if (!Number.isFinite(n) || n < 1) return [];
+  const invalid = [];
+  for (let q = 1; q <= n; q++) {
+    const ans = readResponse(row, q);
+    if (!ans) continue;
+    if (!KG_ALLOWED_RESPONSES.has(ans)) {
+      invalid.push({ question: q, value: ans });
+    }
+  }
+  return invalid;
 }
 
 /**

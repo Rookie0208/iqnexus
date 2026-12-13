@@ -2,6 +2,13 @@ import { ResultConfig } from "../models/resultConfigModel.js";
 import { STUDENT_LATEST } from "../models/newStudentModel.model.js";
 import { KINDERGARTEN_STUDENT } from "../models/kindergarten.model.js";
 import { School } from "../models/schoolModel.js";
+import { buildTopicPerformance } from "../utils/buildTopicPerformance.js";
+import {
+  DEFAULT_RATING_BANDS,
+  getRatingForPercentage,
+  formatRatingDisplay,
+} from "../utils/ratingScale.js";
+import { isAbsentAttendance } from "../utils/resultRankHelpers.js";
 
 // Exam code mapping
 const examFieldMap = {
@@ -26,15 +33,6 @@ const isKGExam = (subject) =>
 // Get the appropriate model
 const getStudentModel = (subject) => {
   return isKGExam(subject) ? KINDERGARTEN_STUDENT : STUDENT_LATEST;
-};
-
-// Get rating based on percentage
-const getRating = (percentage, ratingScale) => {
-  if (percentage >= ratingScale.excellent.min) return ratingScale.excellent;
-  if (percentage >= ratingScale.good.min) return ratingScale.good;
-  if (percentage >= ratingScale.average.min) return ratingScale.average;
-  if (percentage >= ratingScale.improve.min) return ratingScale.improve;
-  return ratingScale.bad;
 };
 
 /**
@@ -234,13 +232,7 @@ export const getSingleStudentResult = async (req, res) => {
           showTopicPerformance: true,
           showAIChart: true,
         },
-        ratingScale: {
-          excellent: { min: 80, max: 100, color: "#22c55e", label: "EXCELLENT" },
-          good: { min: 70, max: 79, color: "#3b82f6", label: "GOOD" },
-          average: { min: 60, max: 69, color: "#eab308", label: "AVERAGE" },
-          improve: { min: 45, max: 59, color: "#f97316", label: "IMPROVE" },
-          bad: { min: 0, max: 44, color: "#ef4444", label: "BAD" },
-        },
+        ratingScale: { bands: DEFAULT_RATING_BANDS },
         isPublished: false
       };
     }
@@ -266,7 +258,27 @@ export const getSingleStudentResult = async (req, res) => {
       sectionRank: 0
     };
 
-    if (resultData.attendance === "PRESENT" && studentScore > 0) {
+    const storedRanks = resultData.ranks;
+    const hasStoredRanks =
+      storedRanks &&
+      (storedRanks.nationalRank > 0 ||
+        storedRanks.internationalRank > 0 ||
+        storedRanks.schoolRank > 0);
+
+    if (
+      !isAbsentAttendance(resultData.attendance) &&
+      studentScore > 0 &&
+      hasStoredRanks
+    ) {
+      ranks = {
+        internationalRank: storedRanks.internationalRank || 0,
+        nationalRank: storedRanks.nationalRank || 0,
+        cityRank: storedRanks.cityRank || 0,
+        schoolRank: storedRanks.schoolRank || 0,
+        classRank: storedRanks.classRank || 0,
+        sectionRank: storedRanks.sectionRank || 0,
+      };
+    } else if (resultData.attendance === "PRESENT" && studentScore > 0) {
       // Get all school codes for the same city (for city rank)
       const citySchools = studentCity ? 
         await School.find({ city: studentCity }).distinct('schoolCode') : [];
@@ -317,56 +329,10 @@ export const getSingleStudentResult = async (req, res) => {
       };
     }
 
-    // Build topic-wise performance
-    const topicPerformance = [];
-    
-    // Ensure we have proper topicNames - handle both Mongoose document and plain object
-    const topicNamesObj = config.topicNames?.toObject ? config.topicNames.toObject() : config.topicNames;
-    console.log("📝 Config topicNames:", JSON.stringify(topicNamesObj, null, 2));
-    
-    for (let i = 1; i <= 5; i++) {
-      const section = resultData[`section${i}`];
-      const topicName = topicNamesObj?.[`section${i}`] || `Section ${i}`;
-      const defaultName = `Section ${i}`;
-      
-      // A section is "configured" if admin gave it a custom topic name (not the default "Section N")
-      const isConfigured = topicName && topicName.trim().toLowerCase() !== defaultName.toLowerCase();
-      const hasData = section && ((section.totalCount > 0) || (section.score > 0) || (section.percentage > 0) || (section.correctCount > 0));
+    const topicPerformance = buildTopicPerformance(resultData, config);
 
-      // Show a section if it has data OR if it's configured with a custom topic name in ResultConfig
-      if (!hasData && !isConfigured) {
-        console.log(`📝 Section ${i} skipped — no data and no custom topic name`);
-        continue;
-      }
-
-      const percentage = section?.percentage || 
-        (section?.correctCount && section?.totalCount 
-          ? Math.round((section.correctCount / section.totalCount) * 100) 
-          : 0);
-      const rating = getRating(percentage, config.ratingScale);
-      const wrong = (section?.totalCount || 0) - (section?.correctCount || 0) - (section?.unAttempted || 0);
-      
-      console.log(`📝 Section ${i} topic name:`, topicName, `| percentage: ${percentage}% | rating: ${rating.label}`);
-      
-      topicPerformance.push({
-        sectionNumber: i,
-        topicName: topicName,
-        totalQuestions: section?.totalCount || 0,
-        correct: section?.correctCount || 0,
-        wrong: wrong > 0 ? wrong : 0,
-        notAttempted: section?.unAttempted || 0,
-        marks: section?.score || 0,
-        totalMarks: section?.totalCount || 0,
-        percentage,
-        displayPercentage: `${percentage}%`,
-        rating: rating.label,
-        ratingColor: rating.color,
-      });
-    }
-
-    // Calculate overall rating
     const overallPercentage = resultData.total?.percentage || 0;
-    const overallRating = getRating(overallPercentage, config.ratingScale);
+    const overallRating = getRatingForPercentage(overallPercentage, config.ratingScale);
 
     // Build response in format expected by frontend
     const response = {
@@ -385,7 +351,9 @@ export const getSingleStudentResult = async (req, res) => {
       result: {
         subject: subject,
         examDate: resultData.examDate || "",
-        attendance: resultData.attendance || "PRESENT",
+        attendance: isAbsentAttendance(resultData.attendance)
+          ? "Absent"
+          : resultData.attendance || "PRESENT",
         totalScore: resultData.total?.score ?? 0,
         totalMarks: resultData.total?.totalCount ?? 0,
         // Calculate total max score from percentage: maxScore = score / (percentage/100)
@@ -408,6 +376,8 @@ export const getSingleStudentResult = async (req, res) => {
       
       topicPerformance,
       overallRating: overallRating.label,
+      overallRatingEmoji: overallRating.emoji,
+      overallRatingDisplay: formatRatingDisplay(overallRating),
       rankVisibility: config.rankVisibility,
       isPublished: config.isPublished,
     };

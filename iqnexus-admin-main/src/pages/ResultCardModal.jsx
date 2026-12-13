@@ -354,7 +354,7 @@ const ResultCardModal = ({ isOpen, onClose, result, config }) => {
                         </>
                       )}
                       <td className={`border border-black px-2 py-2 text-center font-bold ${getRatingTextColor(topic.rating)}`}>
-                        {topic.rating}
+                        {topic.ratingEmoji ? `${topic.ratingEmoji} ${topic.rating}` : topic.rating}
                       </td>
                       <td className="border border-black px-2 py-2 text-center text-gray-600">
                         {getAIChartRange(topic.percentage || 0)}
@@ -387,7 +387,7 @@ const ResultCardModal = ({ isOpen, onClose, result, config }) => {
                       </>
                     )}
                     <td className={`border border-black px-2 py-2 text-center ${getRatingTextColor(result.overallRating)}`}>
-                      {result.overallRating || 'N/A'}
+                      {result.overallRatingDisplay || result.overallRating || 'N/A'}
                     </td>
                     <td className="border border-black px-2 py-2 text-center text-gray-600">
                       {getAIChartRange(resultData.percentage || 0)}
