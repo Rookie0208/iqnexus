@@ -3,6 +3,9 @@ FROM node:18-alpine
 
 WORKDIR /app
 
+# Native deps for bcrypt (needed when GitHub prebuilt binary download fails)
+RUN apk add --no-cache python3 make g++
+
 # Copy package files
 COPY package*.json ./
 

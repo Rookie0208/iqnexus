@@ -7,6 +7,7 @@ import {
   getAchieverSection,
   sumOtherSectionScores,
 } from "../utils/resultSections.js";
+import { percentileFromIntlRank } from "../utils/resultRankHelpers.js";
 
 /**
  * Get exam field map dynamically from the Subject collection.
@@ -497,21 +498,27 @@ export const calculateRanks = async (req, res) => {
       group.forEach(s => { sectionRanks[s.rollNo] = s._calculatedRank; });
     }
 
-    // Store ranks in student documents
+    const poolSize = enrichedStudents.length;
+
+    // Store ranks + percentile in student documents
     let updatedCount = 0;
     for (const student of enrichedStudents) {
+      const intlRank = intlRanks[student.rollNo] || 0;
+      const percentileScore = percentileFromIntlRank(intlRank, poolSize);
       await StudentModel.updateOne(
         { _id: student._id },
         {
           $set: {
             [`result.${resultKey}.ranks`]: {
-              internationalRank: intlRanks[student.rollNo] || 0,
+              internationalRank: intlRank,
               nationalRank: nationalRanks[student.rollNo] || 0,
               cityRank: cityRanks[student.rollNo] || 0,
               schoolRank: schoolRanks[student.rollNo] || 0,
               classRank: classRanks[student.rollNo] || 0,
               sectionRank: sectionRanks[student.rollNo] || 0,
             },
+            [`result.${resultKey}.percentileScore`]: percentileScore,
+            [`result.${resultKey}.total.percentile`]: percentileScore,
           },
         }
       );

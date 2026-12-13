@@ -483,20 +483,29 @@ const ViewResults = () => {
 
   // Get rating based on percentage (uses config thresholds from backend when available)
   const getRating = (percentage, ratingScale) => {
-    // If a custom ratingScale is provided (from ResultConfig), use it
-    if (ratingScale) {
-      if (percentage >= (ratingScale.excellent?.min ?? 80)) return ratingScale.excellent?.label || 'EXCELLENT';
-      if (percentage >= (ratingScale.good?.min ?? 70)) return ratingScale.good?.label || 'GOOD';
-      if (percentage >= (ratingScale.average?.min ?? 60)) return ratingScale.average?.label || 'AVERAGE';
-      if (percentage >= (ratingScale.improve?.min ?? 45)) return ratingScale.improve?.label || 'IMPROVE';
-      return ratingScale.bad?.label || 'BAD';
+    const rounded = Math.round(Number(percentage) || 0);
+    if (ratingScale?.bands?.length) {
+      const bands = [...ratingScale.bands].sort((a, b) => b.min - a.min);
+      for (const band of bands) {
+        if (rounded >= band.min) {
+          return band.emoji ? `${band.emoji} ${band.label}` : band.label;
+        }
+      }
     }
-    // Default fallback thresholds
-    if (percentage >= 80) return 'EXCELLENT';
-    if (percentage >= 70) return 'GOOD';
-    if (percentage >= 60) return 'AVERAGE';
-    if (percentage >= 45) return 'IMPROVE';
-    return 'BAD';
+    if (ratingScale) {
+      if (rounded >= (ratingScale.excellent?.min ?? 90)) return ratingScale.excellent?.label || 'Exceptional';
+      if (rounded >= (ratingScale.good?.min ?? 80)) return ratingScale.good?.label || 'Excellent';
+      if (rounded >= (ratingScale.average?.min ?? 70)) return ratingScale.average?.label || 'Very Good';
+      if (rounded >= (ratingScale.improve?.min ?? 50)) return ratingScale.improve?.label || 'Progressing';
+      return ratingScale.bad?.label || 'Emerging';
+    }
+    if (rounded >= 90) return 'Exceptional';
+    if (rounded >= 80) return 'Excellent';
+    if (rounded >= 70) return 'Very Good';
+    if (rounded >= 60) return 'Good';
+    if (rounded >= 50) return 'Progressing';
+    if (rounded >= 40) return 'Developing';
+    return 'Emerging';
   };
 
   // Demo result data for preview

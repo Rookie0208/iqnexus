@@ -87,14 +87,15 @@ const Results = () => {
 
   // Get rating text color
   const getRatingTextColor = (rating) => {
-    const colors = {
-      'EXCELLENT': 'text-green-600',
-      'GOOD': 'text-blue-600',
-      'AVERAGE': 'text-yellow-600',
-      'IMPROVE': 'text-orange-600',
-      'BAD': 'text-red-600'
-    };
-    return colors[rating] || 'text-gray-600';
+    const r = String(rating || "").replace(/^[^\w]+/, "").trim().toUpperCase();
+    if (r.includes("EXCEPTIONAL")) return "text-green-700";
+    if (r.includes("EXCELLENT")) return "text-green-600";
+    if (r.includes("VERY GOOD")) return "text-blue-600";
+    if (r === "GOOD" || r.startsWith("GOOD")) return "text-cyan-600";
+    if (r.includes("PROGRESS")) return "text-yellow-600";
+    if (r.includes("DEVELOP")) return "text-orange-600";
+    if (r.includes("EMERG")) return "text-red-600";
+    return "text-gray-600";
   };
 
   // Get AI Chart range based on percentage
@@ -609,7 +610,7 @@ const Results = () => {
                             {topic.displayPercentage || `${topic.percentage || 0}%`}
                           </td>
                           <td className={`border border-black px-2 py-2 text-center font-bold ${getRatingTextColor(topic.rating)}`}>
-                            {topic.rating}
+                            {topic.ratingEmoji ? `${topic.ratingEmoji} ${topic.rating}` : topic.rating}
                           </td>
                           <td className="border border-black px-2 py-2 text-center text-gray-600">
                             {getAIChartRange(topic.percentage || 0)}
@@ -623,7 +624,7 @@ const Results = () => {
                           {resultData.percentage?.toFixed(1) || 0}%
                         </td>
                         <td className={`border border-black px-2 py-2 text-center ${getRatingTextColor(result.overallRating)}`}>
-                          {result.overallRating || 'N/A'}
+                          {result.overallRatingDisplay || result.overallRating || 'N/A'}
                         </td>
                         <td className="border border-black px-2 py-2 text-center text-gray-600">
                           {getAIChartRange(resultData.percentage || 0)}
@@ -638,7 +639,7 @@ const Results = () => {
               <div className="mb-6 text-xs">
                 <p className="font-bold mb-1">RATING SCALE:</p>
                 <p className="text-gray-600">
-                  EXCELLENT (80-100%) | GOOD (70-80%) | AVERAGE (60-70%) | IMPROVE (45-60%) | BAD (0-45%)
+                  Exceptional (90–100%) | Excellent (80–89%) | Very Good (70–79%) | Good (60–69%) | Progressing (50–59%) | Developing (40–49%) | Emerging (&lt;40%)
                 </p>
               </div>
 

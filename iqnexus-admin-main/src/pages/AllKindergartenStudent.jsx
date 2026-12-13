@@ -64,6 +64,7 @@ const AllKindergartenStudents = () => {
     const [selectedExamLevel, setSelectedExamLevel] = useState("");
     const [selectedExam, setSelectedExam] = useState("");
     const [selectedSchoolCode, setSelectedSchoolCode] = useState("");
+    const [selectedClasses, setSelectedClasses] = useState([]);
     const [selectedSections, setSelectedSections] = useState([]);
     const [studentsData, setStudentsData] = useState([]);
     const [school, setSchool] = useState({});
@@ -425,6 +426,10 @@ const AllKindergartenStudents = () => {
         const filters = {
             exam: examMapping[selectedExam] || selectedExam,
             schoolCode: Number(selectedSchoolCode),
+            class:
+                selectedClasses.length > 0
+                    ? selectedClasses.map((opt) => opt.value)
+                    : undefined,
             section:
                 selectedSections.length > 0
                     ? selectedSections.map((opt) => opt.value)
@@ -498,6 +503,11 @@ const AllKindergartenStudents = () => {
                 return exam ? `${exam.fullName} ${exam.level}` : examCode;
             };
 
+            const classFilterLabel =
+                selectedClasses.length > 0
+                    ? selectedClasses.map((c) => c.label).join(", ")
+                    : "All";
+
             const drawHeader = () => {
                 const logoSize = 24;
                 const centerX = pageWidth / 2;
@@ -519,13 +529,14 @@ const AllKindergartenStudents = () => {
                 pdf.text(`School Code: ${selectedSchoolCode || "N/A"}`, sideMargin, infoStartY);
                 pdf.text(`School Name: ${school?.schoolName || "N/A"}`, sideMargin, infoStartY + 6);
                 pdf.text(`Exam: ${getExamName(selectedExam)}`, sideMargin, infoStartY + 12);
-                pdf.text(`Exam Incharge: ${school?.examInchargeName || school?.incharge || "N/A"}`, sideMargin, infoStartY + 18);
+                pdf.text(`Class: ${classFilterLabel}`, sideMargin, infoStartY + 18);
+                pdf.text(`Exam Incharge: ${school?.examInchargeName || school?.incharge || "N/A"}`, sideMargin, infoStartY + 24);
 
                 pdf.text(`Generated: ${formattedGeneratedOn}`, pageWidth - sideMargin, infoStartY, { align: "right" });
                 pdf.text(`Academic Year: ${academicYear}`, pageWidth - sideMargin, infoStartY + 6, { align: "right" });
 
                 pdf.setDrawColor(180, 180, 180);
-                pdf.line(sideMargin, infoStartY + 24, pageWidth - sideMargin, infoStartY + 24);
+                pdf.line(sideMargin, infoStartY + 30, pageWidth - sideMargin, infoStartY + 30);
             };
 
             const drawFooter = (pageNumber, totalPages) => {
@@ -544,6 +555,7 @@ const AllKindergartenStudents = () => {
                 student.studentName || "",
                 student.fatherName || "",
                 student.motherName || "",
+                student.class || "",
                 student.section || "",
                 ""
             ]);
@@ -551,7 +563,7 @@ const AllKindergartenStudents = () => {
             autoTable(pdf, {
                 startY: topMargin,
                 margin: { top: topMargin, bottom: bottomMargin, left: sideMargin, right: sideMargin },
-                head: [["S.No", "Roll No", "Student Name", "Father", "Mother", "Section", "Attendance (P/A)"]],
+                head: [["S.No", "Roll No", "Student Name", "Father", "Mother", "Class", "Section", "Attendance (P/A)"]],
                 body: tableData,
                 tableWidth: usableWidth,
                 styles: {
@@ -578,13 +590,14 @@ const AllKindergartenStudents = () => {
                     fillColor: [250, 250, 250],
                 },
                 columnStyles: {
-                    0: { halign: "center", cellWidth: 12 },
-                    1: { halign: "center", cellWidth: 20 },
-                    2: { halign: "left", cellWidth: 40 },
-                    3: { halign: "left", cellWidth: 30 },
-                    4: { halign: "left", cellWidth: 30 },
-                    5: { halign: "center", cellWidth: 18 },
-                    6: { halign: "center", cellWidth: 24 },
+                    0: { halign: "center", cellWidth: 10 },
+                    1: { halign: "center", cellWidth: 18 },
+                    2: { halign: "left", cellWidth: 34 },
+                    3: { halign: "left", cellWidth: 26 },
+                    4: { halign: "left", cellWidth: 26 },
+                    5: { halign: "center", cellWidth: 16 },
+                    6: { halign: "center", cellWidth: 14 },
+                    7: { halign: "center", cellWidth: 22 },
                 },
                 bodyStyles: {
                     fontSize: 9,
@@ -1180,6 +1193,32 @@ const AllKindergartenStudents = () => {
                                 </div>
                                 <div>
                                     <label className="block text-sm font-medium">
+                                        Select Classes (Nursery / LKG / UKG)
+                                    </label>
+                                    <Select
+                                        isMulti
+                                        options={classOptions}
+                                        value={selectedClasses}
+                                        onChange={setSelectedClasses}
+                                        className="basic-multi-select"
+                                        classNamePrefix="select"
+                                        placeholder="All classes..."
+                                        styles={{
+                                            control: (base) => ({
+                                                ...base,
+                                                padding: "0.1rem",
+                                                fontSize: "0.875rem",
+                                                borderColor: "black",
+                                            }),
+                                            menu: (base) => ({
+                                                ...base,
+                                                zIndex: 50,
+                                            }),
+                                        }}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium">
                                         Select Sections
                                     </label>
                                     <Select
@@ -1260,6 +1299,12 @@ const AllKindergartenStudents = () => {
                                         <p>
                                             <strong>Area:</strong> {school.area || "N/A"}
                                         </p>
+                                        <p>
+                                            <strong>Class filter:</strong>{" "}
+                                            {selectedClasses.length > 0
+                                                ? selectedClasses.map((c) => c.label).join(", ")
+                                                : "All (Nursery, LKG, UKG)"}
+                                        </p>
                                     </div>
                                     <div>
                                         <p>
@@ -1279,6 +1324,7 @@ const AllKindergartenStudents = () => {
                                             <th className="border px-2 py-1" style={{ verticalAlign: "middle", height: "40px" }}>Name</th>
                                             <th className="border px-2 py-1" style={{ verticalAlign: "middle", height: "40px" }}>Father</th>
                                             <th className="border px-2 py-1" style={{ verticalAlign: "middle", height: "40px" }}>Mother</th>
+                                            <th className="border px-2 py-1" style={{ verticalAlign: "middle", height: "40px" }}>Class</th>
                                             <th className="border px-2 py-1" style={{ verticalAlign: "middle", height: "40px" }}>Section</th>
                                             <th className="border px-2 py-1" style={{ verticalAlign: "middle", height: "40px" }}>Attendance (P/A)</th>
                                         </tr>
@@ -1298,6 +1344,9 @@ const AllKindergartenStudents = () => {
                                                     <td className="border px-2 py-1 text-left" style={{ verticalAlign: "middle", height: "40px" }}>
                                                         {student.motherName || ""}
                                                     </td>
+                                                    <td className="border px-2 py-1 text-center" style={{ verticalAlign: "middle", height: "40px" }}>
+                                                        {student.class || ""}
+                                                    </td>
                                                     <td className="border px-2 py-1 text-left" style={{ verticalAlign: "middle", height: "40px" }}>
                                                         {student.section}
                                                     </td>
@@ -1308,7 +1357,7 @@ const AllKindergartenStudents = () => {
                                             ))
                                         ) : (
                                             <tr style={{ height: "40px" }}>
-                                                <td colSpan={7} className="text-center border py-3" style={{ verticalAlign: "middle", height: "40px" }}>
+                                                <td colSpan={8} className="text-center border py-3" style={{ verticalAlign: "middle", height: "40px" }}>
                                                     No student data available
                                                 </td>
                                             </tr>

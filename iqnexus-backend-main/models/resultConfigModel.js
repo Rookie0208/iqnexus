@@ -70,12 +70,16 @@ const ResultConfigSchema = new mongoose.Schema({
   ratingScale: {
     type: mongoose.Schema.Types.Mixed,
     default: {
-      excellent: { min: 80, max: 100, color: "#22c55e", label: "EXCELLENT" },
-      good: { min: 70, max: 79, color: "#3b82f6", label: "GOOD" },
-      average: { min: 60, max: 69, color: "#eab308", label: "AVERAGE" },
-      improve: { min: 45, max: 59, color: "#f97316", label: "IMPROVE" },
-      bad: { min: 0, max: 44, color: "#ef4444", label: "BAD" },
-    }
+      bands: [
+        { min: 90, max: 100, label: "Exceptional", emoji: "🌟", color: "#15803d" },
+        { min: 80, max: 89, label: "Excellent", emoji: "⭐", color: "#22c55e" },
+        { min: 70, max: 79, label: "Very Good", emoji: "👍", color: "#3b82f6" },
+        { min: 60, max: 69, label: "Good", emoji: "😊", color: "#06b6d4" },
+        { min: 50, max: 59, label: "Progressing", emoji: "📈", color: "#eab308" },
+        { min: 40, max: 49, label: "Developing", emoji: "🌱", color: "#f97316" },
+        { min: 0, max: 39, label: "Emerging", emoji: "💪", color: "#ef4444" },
+      ],
+    },
   },
 
   // ===== QUALIFICATION SETTINGS =====
