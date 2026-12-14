@@ -32,6 +32,20 @@ const F = {
 };
 
 const LOGO_PATH = path.join(__dirname, "..", "assets", "logo.png");
+const DEFAULT_FOUNDER_SIGN_PATH = path.join(
+  __dirname,
+  "..",
+  "assets",
+  "signatures",
+  "founder-signature.png"
+);
+const DEFAULT_ACADEMIC_SIGN_PATH = path.join(
+  __dirname,
+  "..",
+  "assets",
+  "signatures",
+  "academic-director-signature.png"
+);
 // Optional script font for the student name (e.g. Great Vibes). Falls back to Times-BoldItalic.
 const SCRIPT_FONT_PATH = path.join(__dirname, "..", "assets", "fonts", "GreatVibes-Regular.ttf");
 
@@ -208,40 +222,89 @@ function drawTrophyEmblem(doc, cx, cy) {
   doc.restore();
 }
 
+function isPresentRank(v) {
+  const s = String(v ?? "").trim();
+  if (!s || s === "—" || s === "-") return false;
+  if (/^\d+$/.test(s) && Number(s) <= 0) return false;
+  return true;
+}
+
+function fmtRank(v) {
+  const s = String(v ?? "").trim();
+  return /^\d+$/.test(s) ? s.padStart(2, "0") : s;
+}
+
+function rankColumnXs(count) {
+  if (count <= 1) return [744];
+  if (count === 2) return [520, 968];
+  return [412, 744, 1078];
+}
+
+/** Vertical center for rank block (replacing former trophy emblem at cy ≈ 645). */
+const RANK_BLOCK_CY = 645;
+
 function drawRankSection(doc, info) {
-  const fmt = (v) => {
-    const s = String(v ?? "").trim();
-    if (!s) return "—";
-    return /^\d+$/.test(s) ? s.padStart(2, "0") : s;
-  };
+  let nationalLabel = "National Rank";
+  let nationalValue = info.nationalRank;
+  if (!isPresentRank(nationalValue) && isPresentRank(info.internationalRank)) {
+    nationalLabel = "International Rank";
+    nationalValue = info.internationalRank;
+  }
+
   const ranks = [
-    ["National Rank", fmt(info.nationalRank), 412],
-    ["City Rank", fmt(info.cityRank), 744],
-    ["Class Rank", fmt(info.classRank), 1078],
+    [nationalLabel, nationalValue],
+    ["City Rank", info.cityRank],
+    ["Class Rank", info.classRank],
+  ]
+    .filter(([, v]) => isPresentRank(v))
+    .map(([label, v]) => [label, fmtRank(v)]);
+
+  if (!ranks.length) return;
+
+  // Layout offsets relative to former rank banner (center y = 752), shifted to RANK_BLOCK_CY
+  const ry = (designY) => RANK_BLOCK_CY + (designY - 752);
+
+  hLine(doc, 234, 512, ry(752), 1.5);
+  hLine(doc, 976, 1255, ry(752), 1.5);
+
+  const bannerTop = ry(731);
+  const bannerBottom = ry(773);
+  const pts = [
+    [510, ry(752)],
+    [534, bannerTop],
+    [954, bannerTop],
+    [978, ry(752)],
+    [954, bannerBottom],
+    [534, bannerBottom],
   ];
-  if (ranks.every((r) => r[1] === "—")) return;
-
-  hLine(doc, 234, 512, 752, 1.5);
-  hLine(doc, 976, 1255, 752, 1.5);
-
-  const pts = [[510, 752], [534, 731], [954, 731], [978, 752], [954, 773], [534, 773]];
-  const g = doc.linearGradient(0, 731, 0, 773);
+  const g = doc.linearGradient(0, bannerTop, 0, bannerBottom);
   g.stop(0, "#f8e39a").stop(1, "#d9a92f");
   doc.polygon(...pts).fill(g);
   doc.lineWidth(1.5).strokeColor(C.gold).polygon(...pts).stroke();
-  centerText(doc, "RANK & RECOGNITION", 744, 752, { font: F.bold, size: 30, color: C.navy, sp: 1.5 });
+  centerText(doc, "RANK & RECOGNITION", 744, RANK_BLOCK_CY, {
+    font: F.bold,
+    size: 30,
+    color: C.navy,
+    sp: 1.5,
+  });
 
-  for (const [label, value, x] of ranks) {
-    centerText(doc, label, x, 788, { font: F.bold, size: 28, color: C.navy });
-    centerText(doc, value, x, 834, { font: F.bold, size: 56, color: C.navy });
-  }
+  const xs = rankColumnXs(ranks.length);
+  ranks.forEach(([label, value], i) => {
+    centerText(doc, label, xs[i], ry(788), { font: F.bold, size: 28, color: C.navy });
+    centerText(doc, value, xs[i], ry(834), { font: F.bold, size: 56, color: C.navy });
+  });
+
   doc.lineWidth(2).strokeColor(C.gold);
-  doc.moveTo(580, 792).lineTo(580, 852).stroke();
-  doc.moveTo(909, 792).lineTo(909, 852).stroke();
+  for (let i = 0; i < xs.length - 1; i++) {
+    const mid = (xs[i] + xs[i + 1]) / 2;
+    doc.moveTo(mid, ry(792)).lineTo(mid, ry(852)).stroke();
+  }
 }
 
 function drawQr(doc, info) {
-  const x = 697, y = 868, size = 94;
+  const x = 697;
+  const size = 94;
+  const y = 878;
   doc.lineWidth(3).strokeColor(C.gold).roundedRect(x, y, size, size, 8).stroke();
 
   const id = String(info.certificateId || "").trim();
@@ -268,11 +331,139 @@ function drawQr(doc, info) {
   }
 }
 
+function signerTitle(envKey, fallback, legacyValues = []) {
+  const v = String(process.env[envKey] || "").trim();
+  const normalized = v.toLowerCase();
+  const isLegacy = legacyValues.some((l) => normalized === String(l).toLowerCase());
+  if (!v || isLegacy) {
+    return fallback.toUpperCase();
+  }
+  return v.toUpperCase();
+}
+
+function isLegacyAcademicSignerTitle(v) {
+  const t = String(v || "").trim().toLowerCase();
+  if (!t) return true;
+  if (t === "academic head") return true;
+  if (t === "director") return true;
+  if (t === "academic director") return false;
+  if (t.includes("director") && (t.includes("iqnexus") || t.includes("iq nexus"))) return true;
+  if (/^director\s*[,]/.test(t)) return true;
+  return false;
+}
+
+function resolveAcademicSignerTitle() {
+  const fromHead = String(process.env.CERT_ACADEMIC_HEAD_TITLE || "").trim();
+  const fromDir = String(process.env.CERT_DIRECTOR_TITLE || "").trim();
+  const candidate = fromHead || fromDir;
+  if (!isLegacyAcademicSignerTitle(candidate)) {
+    return candidate.toUpperCase();
+  }
+  return "ACADEMIC DIRECTOR";
+}
+
+function resolveSignaturePath(envKey, defaultPath) {
+  const custom = String(process.env[envKey] || "").trim();
+  if (custom && fs.existsSync(custom)) return custom;
+  if (fs.existsSync(defaultPath)) return defaultPath;
+  return null;
+}
+
+/** Signature graphic centered at cx; bottom sits just above lineY */
+function drawSignatureGraphic(doc, imagePath, cx, lineY, { maxW = 220, maxH = 72 } = {}) {
+  if (!imagePath) return false;
+  try {
+    const x = cx - maxW / 2;
+    const y = lineY - maxH - 6;
+    doc.image(imagePath, x, y, {
+      fit: [maxW, maxH],
+      align: "center",
+      valign: "center",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function drawSignerBlock(
+  doc,
+  cx,
+  lineY,
+  title,
+  signaturePath,
+  signerName = "",
+  { graphicSize = { maxW: 220, maxH: 72 }, skipTitleBelow = false } = {}
+) {
+  hLine(doc, cx - 128, cx + 128, lineY, 1.5);
+  const hasGraphic = drawSignatureGraphic(doc, signaturePath, cx, lineY, graphicSize);
+  const name = String(signerName || "").trim();
+
+  if (hasGraphic) {
+    if (!skipTitleBelow) {
+      centerText(doc, title, cx, lineY + 22, {
+        font: F.bold,
+        size: 16,
+        color: C.navy,
+        sp: 1.2,
+        maxW: 280,
+      });
+    }
+    return;
+  }
+
+  if (name) {
+    centerText(doc, name.toUpperCase(), cx, lineY + 16, {
+      font: F.bold,
+      size: 15,
+      color: C.navy,
+      maxW: 260,
+    });
+    centerText(doc, title, cx, lineY + 36, {
+      font: F.bold,
+      size: 14,
+      color: C.navy,
+      sp: 1,
+      maxW: 280,
+    });
+  } else {
+    centerText(doc, title, cx, lineY + 22, {
+      font: F.bold,
+      size: 16,
+      color: C.navy,
+      sp: 1.2,
+      maxW: 280,
+    });
+  }
+}
+
 function drawSignaturesAndId(doc, info) {
-  hLine(doc, 154, 409, 926, 1.5);
-  hLine(doc, 1059, 1314, 926, 1.5);
-  centerText(doc, "FOUNDER", 285, 947, { font: F.bold, size: 22, color: C.navy, sp: 4 });
-  centerText(doc, "ACADEMIC HEAD", 1195, 947, { font: F.bold, size: 22, color: C.navy, sp: 4 });
+  const lineY = 926;
+  const founderTitle = signerTitle("CERT_FOUNDER_TITLE", "Founder & Director", [
+    "Founder",
+  ]);
+  const academicTitle = resolveAcademicSignerTitle();
+  const founderSign = resolveSignaturePath(
+    "CERT_FOUNDER_SIGNATURE_PATH",
+    DEFAULT_FOUNDER_SIGN_PATH
+  );
+  const academicSign = resolveSignaturePath(
+    "CERT_ACADEMIC_SIGNATURE_PATH",
+    DEFAULT_ACADEMIC_SIGN_PATH
+  );
+
+  drawSignerBlock(doc, 285, lineY, founderTitle, founderSign, process.env.CERT_FOUNDER_NAME, {
+    graphicSize: { maxW: 220, maxH: 72 },
+    skipTitleBelow: false,
+  });
+
+  const academicFullGraphic =
+    String(process.env.CERT_ACADEMIC_SIGNATURE_INCLUDES_TEXT || "true").toLowerCase() !==
+    "false";
+  drawSignerBlock(doc, 1195, lineY, academicTitle, academicSign, process.env.CERT_ACADEMIC_HEAD_NAME, {
+    graphicSize: { maxW: 240, maxH: 108 },
+    skipTitleBelow: academicFullGraphic,
+  });
 
   const id = String(info.certificateId || "").trim() || "—";
   doc.roundedRect(522, 964, 445, 38, 19).fillAndStroke(C.white, C.gold);
@@ -297,7 +488,69 @@ function subtitleFor(certType) {
 function levelFor(certType, info) {
   if (certType === "l2" || info.examLevel === "L2") return "Advance Level";
   if (certType === "l1" || info.examLevel === "L1") return "Basic Level";
+  const label = String(info.levelLabel || "");
+  if (/advance|level\s*2|l2\b/i.test(label)) return "Advance Level";
+  if (/basic|level\s*1|l1\b/i.test(label)) return "Basic Level";
+  const subj = String(info.subject || info.subjectLabel || "");
+  if (/L2$|KD2|KG2|KGL2/i.test(subj)) return "Advance Level";
+  if (/L1$|KD1|KG1|KGL1/i.test(subj)) return "Basic Level";
+  if (info.subjectExamLevel === "L2") return "Advance Level";
+  if (info.subjectExamLevel === "L1") return "Basic Level";
   return "";
+}
+
+function excellencePhrase(level, subject) {
+  const sub = String(subject || "").trim();
+  const lvl = String(level || "").trim();
+  if (lvl && sub) return `outstanding merit and excellence in ${lvl} of ${sub}`;
+  if (lvl) return `outstanding merit and excellence in ${lvl}`;
+  if (sub) return `outstanding merit and excellence in ${sub}`;
+  return "outstanding merit and excellence in the International Olympiad Examinations";
+}
+
+function displayClassSection(info) {
+  const blank = (v) => {
+    const s = String(v ?? "").trim();
+    return !s || /^(unknown|n\/a|na|—|-)$/i.test(s);
+  };
+  const cls = blank(info.class) ? (blank(info.Class) ? "" : String(info.Class).trim()) : String(info.class).trim();
+  const sec = blank(info.section)
+    ? blank(info.Section)
+      ? ""
+      : String(info.Section).trim()
+    : String(info.section).trim();
+  if (cls && sec) return `Class ${cls}, Section ${sec}`;
+  if (cls) return `Class ${cls}`;
+  if (sec) return `Section ${sec}`;
+  return "";
+}
+
+function bodyCopy(certType, info, eventName, level, subject) {
+  if (certType === "prize") {
+    const merit = String(info.specialAchievement || info.prize || "").trim();
+    const lvl = level || levelFor(certType, info);
+    return {
+      lead: "has been awarded this Certificate of Merit for",
+      event: eventName,
+      closing: merit ? merit : excellencePhrase(lvl, subject),
+    };
+  }
+  if (certType === "l1" || certType === "l2") {
+    const lvl = level || (certType === "l2" ? "Advance Level" : "Basic Level");
+    const closing = subject
+      ? `meritorious performance in ${lvl} of ${subject}`
+      : `meritorious performance at ${lvl}`;
+    return {
+      lead: "has been awarded this Certificate of Achievement for",
+      event: eventName,
+      closing,
+    };
+  }
+  return {
+    lead: "has successfully participated in the",
+    event: eventName,
+    closing: "We appreciate your enthusiasm, dedication, and passion for learning.",
+  };
 }
 
 export function drawDesignedCertificate(doc, info = {}, certType = "participation") {
@@ -309,14 +562,14 @@ export function drawDesignedCertificate(doc, info = {}, certType = "participatio
   const city = String(info.city || info.schoolCity || "").trim();
   const schoolFull =
     city && !school.toLowerCase().includes(city.toLowerCase()) ? `${school}, ${city}` : school;
-  const cls = info.class || "—";
-  const sec = info.section || "—";
+  const classSection = displayClassSection(info);
 
   let subject = String(info.subjectLabel || info.examLabel || info.subject || "").trim();
   if (/^all subjects$/i.test(subject)) subject = "";
   const level = levelFor(certType, info);
   const session = String(info.calendarYear || info.session || "").replace(/\s*[-–]\s*/, "–");
   const eventName = `IQNEXUS NATIONAL OLYMPIAD${session ? " " + session : ""}`;
+  const copy = bodyCopy(certType, info, eventName, level, subject);
 
   doc.save();
   doc.scale(S);
@@ -346,40 +599,28 @@ export function drawDesignedCertificate(doc, info = {}, certType = "participatio
   diamond(doc, cx, 421, 8);
 
   // studying line
-  centerRuns(
-    doc,
-    [
-      { t: "studying in ", font: F.regular },
-      { t: `Class ${cls}, Section ${sec}`, font: F.bold },
-      { t: "  of  ", font: F.regular },
-      { t: schoolFull || "—", font: F.bold },
-    ],
-    cx, 447, 27, 1100
-  );
+  const studyRuns = classSection
+    ? [
+        { t: "studying in ", font: F.regular },
+        { t: classSection, font: F.bold },
+        { t: "  of  ", font: F.regular },
+        { t: schoolFull || "—", font: F.bold },
+      ]
+    : [
+        { t: "studying at  ", font: F.regular },
+        { t: schoolFull || "—", font: F.bold },
+      ];
+  centerRuns(doc, studyRuns, cx, 447, 27, 1100);
 
-  centerText(doc, "has successfully participated in the", cx, 479, {
-    font: F.italic, size: 26, color: C.navy,
+  centerText(doc, copy.lead, cx, 479, {
+    font: F.italic, size: 26, color: C.navy, maxW: 1150,
   });
-  centerText(doc, eventName, cx, 514, {
+  centerText(doc, copy.event, cx, 514, {
     font: F.bold, size: 32, color: C.navy, sp: 9, maxW: 1150,
   });
-  centerText(doc, "We appreciate your enthusiasm, dedication, and passion for learning.", cx, 546, {
-    font: F.italic, size: 26, color: C.navy,
+  centerText(doc, copy.closing, cx, 546, {
+    font: F.italic, size: 26, color: C.navy, maxW: 1150,
   });
-
-  // middle row: subject | trophy | level
-  drawTrophyEmblem(doc, cx, 645);
-
-  if (subject) {
-    drawBookIcon(doc, 419, 595);
-    centerText(doc, "SUBJECT", 427, 636, { font: F.bold, size: 19, color: C.brown, sp: 5 });
-    centerText(doc, subject, 427, 676, { font: F.bold, size: 38, color: C.navy, maxW: 330 });
-  }
-  if (level) {
-    drawStarIcon(doc, 1068, 595);
-    centerText(doc, "LEVEL", 1068, 636, { font: F.bold, size: 19, color: C.brown, sp: 5 });
-    centerText(doc, level, 1068, 676, { font: F.bold, size: 38, color: C.navy, maxW: 330 });
-  }
 
   drawRankSection(doc, info);
   drawQr(doc, info);

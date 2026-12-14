@@ -137,6 +137,16 @@ const CertificateManager = () => {
       setMessage({ type: "error", text: "School is required" });
       return;
     }
+    if (
+      ["prize", "l1", "l2"].includes(certType) &&
+      !selectedSubject?.value
+    ) {
+      setMessage({
+        type: "error",
+        text: "Select a subject for Merit/Achievement certificates (required for ranks and level/subject on the PDF).",
+      });
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
@@ -221,6 +231,9 @@ const CertificateManager = () => {
       const gen = await axios.post(`${BASE_URL}/generate/${certType}`, {
         mobNo: String(mobNo).trim(),
         force: true,
+        subject: selectedSubject?.value || undefined,
+        examLevel: examLevel || undefined,
+        calendarYear: calendarYear || undefined,
       });
       const fetchRes = await axios.get(
         `${BASE_URL}/fetch-certificate/${encodeURIComponent(String(mobNo).trim())}`,
@@ -360,6 +373,9 @@ const CertificateManager = () => {
           <div className="md:col-span-2">
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Subject
+              {["prize", "l1", "l2"].includes(certType) ? (
+                <span className="text-red-600 font-normal"> — required for Merit/Achievement</span>
+              ) : null}
             </label>
             <Select
               options={subjectOptions}
