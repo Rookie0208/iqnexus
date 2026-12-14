@@ -20,6 +20,84 @@ import {
 } from "../utils/resolveCalendarYear.js";
 import { isKgClass, kgStudentsClassQuery } from "../utils/kgHelpers.js";
 import { isKgExamSubject, normalizeKgExamSubject } from "../utils/kgScoringConfig.js";
+import { resolveRanksForCertificate } from "../utils/resultDisplayRanks.js";
+
+const KG_RESULT_KEYS = new Set(["IQKD1", "IQKD2"]);
+
+function certStudentModel(subjectCode, resultKey) {
+  if (
+    isKgExamSubject(subjectCode || "") ||
+    KG_RESULT_KEYS.has(resultKey)
+  ) {
+    return KINDERGARTEN_STUDENT;
+  }
+  return STUDENT_LATEST;
+}
+
+async function getSchoolCodesInCity(city, cache) {
+  if (!city) return [];
+  if (cache.has(city)) return cache.get(city);
+  const codes = await School.find({ city }).distinct("schoolCode");
+  cache.set(city, codes);
+  return codes;
+}
+
+async function getSchoolCodesInCountry(country, cache) {
+  const key = country || "INDIA";
+  if (cache.has(key)) return cache.get(key);
+  const codes = await School.find({ country: key }).distinct("schoolCode");
+  cache.set(key, codes);
+  return codes;
+}
+
+function mergeResolvedRanksIntoCertInfo(info, ranks) {
+  const toDisplay = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : "";
+  };
+  info.internationalRank = toDisplay(ranks.internationalRank);
+  info.nationalRank = toDisplay(ranks.nationalRank);
+  info.cityRank = toDisplay(ranks.cityRank);
+  info.classRank = toDisplay(ranks.classRank);
+}
+
+async function applyCertRankResolution(info, student, extras, ctx) {
+  const resultKey = extras.resultKey;
+  if (!resultKey || !student?.result?.[resultKey]) return;
+
+  const resultData = student.result[resultKey];
+  const StudentModel = certStudentModel(extras.subject, resultKey);
+
+  let schoolCity = pickCertField(
+    extras.city,
+    student.city,
+    student.City,
+    student["School City"]
+  );
+  let schoolCountry = "INDIA";
+  if (student.schoolCode && ctx.schoolByCode) {
+    const sch = ctx.schoolByCode.get(Number(student.schoolCode));
+    if (sch) {
+      schoolCity = sch.city || schoolCity;
+      schoolCountry = sch.country || schoolCountry;
+    }
+  }
+
+  const citySchoolCodes = await getSchoolCodesInCity(schoolCity, ctx.cityCodesCache);
+  const countrySchoolCodes = await getSchoolCodesInCountry(
+    schoolCountry,
+    ctx.countryCodesCache
+  );
+
+  const ranks = await resolveRanksForCertificate(
+    student,
+    resultData,
+    resultKey,
+    StudentModel,
+    { citySchoolCodes, countrySchoolCodes }
+  );
+  mergeResolvedRanksIntoCertInfo(info, ranks);
+}
 
 const studentCache = {};
 
@@ -58,47 +136,129 @@ const getExamFieldMap = async () => {
   return FALLBACK_SUBJECT_MAP;
 };
 
-const toCertInfo = (student, extras = {}) => {
-  const name = student.studentName || student["Student's Name"] || "";
-  const mob = student.mobNo || student["Mob No"] || "";
+const isBlankCertField = (v) => {
+  const s = String(v ?? "").trim();
+  return !s || /^(unknown|n\/a|na|—|-)$/i.test(s);
+};
+
+const pickCertField = (...values) => {
+  for (const v of values) {
+    if (!isBlankCertField(v)) return String(v).trim();
+  }
+  return "";
+};
+
+const normalizeRankValue = (v) => {
+  if (v == null || v === "") return "";
+  const s = String(v).trim();
+  if (!s || s === "—" || s === "-") return "";
+  const n = Number(s);
+  if (Number.isFinite(n) && n <= 0) return "";
+  return s;
+};
+
+const ranksFromBlock = (block = {}) => {
+  const r = block.ranks || {};
+  return {
+    internationalRank: normalizeRankValue(r.internationalRank),
+    nationalRank: normalizeRankValue(r.nationalRank),
+    cityRank: normalizeRankValue(r.cityRank),
+    classRank: normalizeRankValue(r.classRank),
+  };
+};
+
+const hasAnyRank = (ranks) =>
+  Boolean(
+    ranks?.internationalRank ||
+      ranks?.nationalRank ||
+      ranks?.cityRank ||
+      ranks?.classRank
+  );
+
+const pickResultBlock = (student, extras = {}) => {
+  const result = student?.result;
+  if (extras.resultKey && result?.[extras.resultKey]) {
+    return { block: result[extras.resultKey], key: extras.resultKey };
+  }
+  if (extras.resultData) {
+    return { block: extras.resultData, key: extras.resultKey || "" };
+  }
+  if (result && typeof result === "object") {
+    for (const [key, block] of Object.entries(result)) {
+      const ranks = ranksFromBlock(block);
+      if (hasAnyRank(ranks)) {
+        return { block, key };
+      }
+    }
+    const keys = Object.keys(result);
+    if (keys.length === 1) return { block: result[keys[0]], key: keys[0] };
+  }
+  return { block: {}, key: extras.resultKey || "" };
+};
+
+const resolveResultBlockAndRanks = (student, extras = {}) => {
+  const result = student?.result;
   const resultKey = extras.resultKey;
-  const resultBlock =
-    (resultKey && student.result?.[resultKey]) ||
-    extras.resultData ||
-    {};
-  const ranks = resultBlock.ranks || {};
+  let block = {};
+  if (resultKey && result?.[resultKey]) {
+    block = result[resultKey];
+  } else {
+    block = pickResultBlock(student, extras).block;
+  }
+
+  let ranks = ranksFromBlock(block);
+  if (!hasAnyRank(ranks) && result && typeof result === "object") {
+    for (const b of Object.values(result)) {
+      const r = ranksFromBlock(b);
+      if (hasAnyRank(r)) {
+        ranks = r;
+        if (!resultKey) block = b;
+        break;
+      }
+    }
+  }
+  return { block, ranks };
+};
+
+const toCertInfo = (student, extras = {}) => {
+  const name = pickCertField(student.studentName, student["Student's Name"]);
+  const mob = pickCertField(student.mobNo, student["Mob No"]);
+  const { block: resultBlock, ranks } = resolveResultBlockAndRanks(student, extras);
 
   return {
     "Student's Name": name,
     studentName: name,
     "Mob No": mob,
     mobNo: mob,
-    rollNo: student.rollNo || student["Roll No"] || "",
+    rollNo: pickCertField(student.rollNo, student["Roll No"]),
     schoolCode: student.schoolCode,
-    School: extras.schoolName || student.schoolName || "",
-    schoolName: extras.schoolName || student.schoolName || "",
-    class: student.class,
-    section: student.section,
-    fatherName: student.fatherName || student["Father's Name"] || "",
-    motherName: student.motherName || student["Mother's Name"] || "",
-    city: extras.city || student.city || "",
-    schoolCity: extras.city || student.city || "",
+    School: pickCertField(extras.schoolName, student.schoolName, student.School),
+    schoolName: pickCertField(extras.schoolName, student.schoolName, student.School),
+    class: pickCertField(student.class, student.Class, extras.class),
+    section: pickCertField(student.section, student.Section, extras.section),
+    fatherName: pickCertField(student.fatherName, student["Father's Name"]),
+    motherName: pickCertField(student.motherName, student["Mother's Name"]),
+    city: pickCertField(extras.city, student.city, student.City, student["School City"]),
+    schoolCity: pickCertField(extras.city, student.city, student.City, student["School City"]),
     subject: extras.subject || "",
     subjectLabel: extras.subjectLabel || extras.subject || "",
     examLabel: extras.subjectLabel || extras.subject || "",
     examLevel: extras.examLevel || "",
+    subjectExamLevel: extras.subjectExamLevel || "",
     levelLabel: extras.levelLabel || "",
-    calendarYear: extras.calendarYear || "",
-    session: extras.calendarYear || "",
-  nationalRank: ranks.nationalRank ?? extras.nationalRank ?? "",
-cityRank: ranks.cityRank ?? extras.cityRank ?? "",
-classRank: ranks.classRank ?? extras.classRank ?? "",
-specialAchievement:
-  resultBlock.specialAchievement ||
-  extras.specialAchievement ||
-  resultBlock.prize ||
-  extras.prize ||
-  "",
+    calendarYear: extras.calendarYear || extras.session || "",
+    session: extras.calendarYear || extras.session || "",
+    internationalRank:
+      ranks.internationalRank || normalizeRankValue(extras.internationalRank),
+    nationalRank: ranks.nationalRank || normalizeRankValue(extras.nationalRank),
+    cityRank: ranks.cityRank || normalizeRankValue(extras.cityRank),
+    classRank: ranks.classRank || normalizeRankValue(extras.classRank),
+    specialAchievement:
+      resultBlock.specialAchievement ||
+      extras.specialAchievement ||
+      resultBlock.prize ||
+      extras.prize ||
+      "",
     score: resultBlock.total?.score ?? extras.score ?? "",
     percentage: resultBlock.total?.percentage ?? extras.percentage ?? "",
     prize: resultBlock.prize || extras.prize || "",
@@ -147,7 +307,7 @@ export const fetchCertificate = async (req, res) => {
  */
 export const generateDocument = async (req, res) => {
   const type = normalizeCertType(req.params.type);
-  const { mobNo, force = false } = req.body;
+  const { mobNo, force = false, subject, examLevel, calendarYear } = req.body;
 
   try {
     if (!CERT_TYPES.includes(type)) {
@@ -159,21 +319,96 @@ export const generateDocument = async (req, res) => {
       return res.status(400).json({ error: "mobNo is required" });
     }
 
-    const rawData = studentCache[mobNo] || (await fetchDataByMobile(mobNo));
-    const studentData = Array.isArray(rawData) ? rawData[0] : rawData;
+    const mob = String(mobNo).trim();
+    let studentDoc = await STUDENT_LATEST.findOne({ mobNo: mob }).lean();
+    if (!studentDoc) {
+      studentDoc = await KINDERGARTEN_STUDENT.findOne({ mobNo: mob }).lean();
+    }
+
+    let mapped = null;
+    if (!studentDoc) {
+      const rawData = studentCache[mob] || (await fetchDataByMobile(mob));
+      mapped = Array.isArray(rawData) ? rawData[0] : rawData;
+    }
+
+    const studentData = studentDoc || mapped;
     if (!studentData || !(studentData["Mob No"] || studentData.mobNo)) {
       return res
         .status(404)
         .json({ error: "No student found with this mobile number" });
     }
 
-    studentCache[mobNo] = studentData;
+    studentCache[mob] = studentData;
 
-    const info = toCertInfo(studentData, {
-      schoolName: studentData.School || studentData.schoolName,
-      city: studentData.City || studentData.city || studentData["School City"],
-    });
-    
+    let schoolName = pickCertField(
+      mapped?.School,
+      studentData.schoolName,
+      studentData.School
+    );
+    let city = pickCertField(
+      mapped?.City,
+      mapped?.["School City"],
+      studentData.city,
+      studentData.City,
+      studentData["School City"]
+    );
+    if (studentData.schoolCode) {
+      const school = await School.findOne({
+        schoolCode: Number(studentData.schoolCode),
+      }).lean();
+      if (school) {
+        schoolName = school.schoolName || schoolName;
+        city = school.city || city;
+      }
+    }
+
+    const extras = {
+      schoolName,
+      city,
+      examLevel: examLevel || "",
+      calendarYear: calendarYear || "",
+    };
+
+    if (subject) {
+      const fieldMap = await getExamFieldMap();
+      const subjectCode = String(subject).trim();
+      const normalizedKg = normalizeKgExamSubject(subjectCode);
+      extras.subject = subjectCode;
+      extras.resultKey = fieldMap[subjectCode] || normalizedKg || subjectCode;
+      extras.subjectLabel = subjectCode;
+      try {
+        const subDoc = await Subject.findOne({
+          code: { $in: [subjectCode, extras.resultKey].filter(Boolean) },
+        }).lean();
+        if (subDoc) {
+          extras.subjectLabel = subDoc.label || subDoc.name || subjectCode;
+          extras.subjectExamLevel = subDoc.examLevel || "";
+          if (!extras.examLevel && subDoc.examLevel) {
+            extras.examLevel = subDoc.examLevel;
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    const info = toCertInfo(studentData, extras);
+
+    if (extras.resultKey) {
+      const schoolByCode = new Map();
+      if (studentData.schoolCode) {
+        const sch = await School.findOne({
+          schoolCode: Number(studentData.schoolCode),
+        }).lean();
+        if (sch) schoolByCode.set(Number(sch.schoolCode), sch);
+      }
+      await applyCertRankResolution(info, studentData, extras, {
+        schoolByCode,
+        cityCodesCache: new Map(),
+        countryCodesCache: new Map(),
+      });
+    }
+
     const uploadResult = await generateAndUploadDocument(info, type, {
       force: Boolean(force),
     });
@@ -273,15 +508,27 @@ export const generateCertificatesBulk = async (req, res) => {
       : null;
 
     let subjectLabel = subjectCode || "All subjects";
+    let subjectExamLevel = "";
+    let subDoc = null;
     if (subjectCode) {
       try {
-        const subDoc = await Subject.findOne({
+        subDoc = await Subject.findOne({
           code: { $in: [subjectCode, resultKey].filter(Boolean) },
         }).lean();
-        if (subDoc) subjectLabel = subDoc.label || subDoc.name || subjectCode;
+        if (subDoc) {
+          subjectLabel = subDoc.label || subDoc.name || subjectCode;
+          subjectExamLevel = subDoc.examLevel || "";
+        }
       } catch {
         /* ignore */
       }
+    }
+
+    if (["prize", "l1", "l2"].includes(certType) && !subjectCode) {
+      return res.status(400).json({
+        error:
+          "Subject is required for Prize/Merit and Achievement certificates (needed for ranks and level/subject text).",
+      });
     }
 
     const query = { schoolCode: Number(schoolCode) };
@@ -299,7 +546,9 @@ export const generateCertificatesBulk = async (req, res) => {
 
     const effectiveLevel =
       examLevel ||
-      (certType === "l1" ? "L1" : certType === "l2" ? "L2" : "");
+      (certType === "l1" ? "L1" : certType === "l2" ? "L2" : "") ||
+      subjectExamLevel ||
+      "";
 
     const enroll = enrollmentFilterForSubject(resultKey, effectiveLevel);
 
@@ -386,18 +635,39 @@ export const generateCertificatesBulk = async (req, res) => {
               ? "Participation"
               : String(effectiveLevel || certType);
 
-    const infos = unique.map((s) =>
-      toCertInfo(s, {
-        schoolName: school.schoolName,
-        city: school.city || s.city || "",
-        subject: subjectCode || resultKey || "",
-        subjectLabel,
-        resultKey,
-        examLevel: effectiveLevel,
-        levelLabel,
-        calendarYear: yearLabel,
-      })
-    );
+    const certExtras = {
+      schoolName: school.schoolName,
+      subject: subjectCode || resultKey || "",
+      subjectLabel,
+      resultKey,
+      examLevel: effectiveLevel,
+      subjectExamLevel,
+      levelLabel,
+      calendarYear: yearLabel,
+    };
+
+    const schoolCodes = [...new Set(unique.map((s) => Number(s.schoolCode)).filter(Boolean))];
+    const schoolRows = await School.find({
+      schoolCode: { $in: schoolCodes },
+    }).lean();
+    const schoolByCode = new Map(schoolRows.map((s) => [Number(s.schoolCode), s]));
+    const rankCtx = {
+      schoolByCode,
+      cityCodesCache: new Map(),
+      countryCodesCache: new Map(),
+    };
+
+    const infos = [];
+    for (const s of unique) {
+      const info = toCertInfo(s, {
+        ...certExtras,
+        city: schoolByCode.get(Number(s.schoolCode))?.city || school.city || s.city || "",
+      });
+      if (resultKey) {
+        await applyCertRankResolution(info, s, certExtras, rankCtx);
+      }
+      infos.push(info);
+    }
 
     for (const info of infos) {
       if (!info.certificateId) info.certificateId = allocateCertificateId();
@@ -407,7 +677,7 @@ export const generateCertificatesBulk = async (req, res) => {
     for (const info of infos) {
       try {
         const uploadResult = await generateAndUploadDocument(info, certType, {
-          force: false,
+          force: true,
         });
         if (uploadResult?.certificateId) {
           info.certificateId = uploadResult.certificateId;
