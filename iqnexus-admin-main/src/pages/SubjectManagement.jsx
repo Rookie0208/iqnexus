@@ -54,15 +54,48 @@ const SubjectManagement = () => {
     "Social Science", "Hindi", "Kindergarten", "Other"
   ];
 
+  const OLYMPIAD_TIE_BREAK_PRESET = [
+    "totalMarks",
+    "section:1",
+    "section:2",
+    "section:3",
+    "section:4",
+    "section:5",
+    "section:6",
+    "section:7",
+    "totalCorrect",
+    "totalIncorrect",
+    "rollNumber",
+  ];
+
   const tieBreakOptions = [
     { value: "totalMarks", label: "Total Marks" },
-    { value: "achieversSection", label: "Achievers Section Score" },
-    { value: "otherSectionsCombined", label: "Other Sections Combined" },
+    ...Array.from({ length: 10 }, (_, i) => ({
+      value: `section:${i + 1}`,
+      label: `Section ${i + 1} marks`,
+    })),
+    { value: "totalCorrect", label: "More correct answers (total)" },
+    { value: "totalIncorrect", label: "Fewer incorrect answers (total)" },
+    { value: "achieversSection", label: "Achievers Section Score (legacy)" },
+    { value: "otherSectionsCombined", label: "Other Sections Combined (legacy)" },
     { value: "higherDifficulty", label: "Higher Difficulty (legacy single section)" },
     { value: "level1Marks", label: "Level-1 Marks (for L2)" },
     { value: "age", label: "Age (Younger Preferred)" },
     { value: "rollNumber", label: "Roll Number (Lower Preferred)" },
   ];
+
+  const tieBreakLabel = (criterion, subject) => {
+    const m = String(criterion).match(/^section:(\d+)$/);
+    if (m) {
+      const idx = Number(m[1]);
+      const name = subject.paperStructure?.sectionNames?.[idx - 1];
+      if (name && String(name).trim()) {
+        return `Section ${idx}: ${name}`;
+      }
+      return `Section ${idx} marks`;
+    }
+    return tieBreakOptions.find((o) => o.value === criterion)?.label || criterion;
+  };
 
   // Fetch subjects
   const fetchSubjects = async () => {
@@ -155,6 +188,35 @@ const SubjectManagement = () => {
     if (newIndex < 0 || newIndex >= order.length) return;
     [order[index], order[newIndex]] = [order[newIndex], order[index]];
     saveTieBreak(subject.code, order, subject.achieversSectionIndex, subject.higherDifficultyIndex);
+  };
+
+  const removeTieBreakStep = (subject, index) => {
+    const order = [...(subject.tieBreakOrder || [])];
+    order.splice(index, 1);
+    if (!order.length) return;
+    saveTieBreak(subject.code, order, subject.achieversSectionIndex, subject.higherDifficultyIndex);
+  };
+
+  const addTieBreakStep = (subject, criterion) => {
+    if (!criterion) return;
+    const order = [...(subject.tieBreakOrder || [])];
+    if (criterion !== "rollNumber" && order.includes(criterion)) return;
+    const withoutRoll = order.filter((c) => c !== "rollNumber");
+    withoutRoll.push(criterion);
+    if (!withoutRoll.includes("rollNumber")) withoutRoll.push("rollNumber");
+    saveTieBreak(subject.code, withoutRoll, subject.achieversSectionIndex, subject.higherDifficultyIndex);
+  };
+
+  const applyOlympiadPreset = (subject) => {
+    if (!confirm(`Replace tie-break order for ${subject.code} with olympiad template (total → sections 1–7 → correct → incorrect → roll)?`)) {
+      return;
+    }
+    saveTieBreak(
+      subject.code,
+      [...OLYMPIAD_TIE_BREAK_PRESET],
+      subject.achieversSectionIndex,
+      subject.higherDifficultyIndex
+    );
   };
 
   return (
@@ -317,16 +379,51 @@ const SubjectManagement = () => {
                   {/* Tie-Break Order */}
                   <div>
                     <h4 className="font-medium text-gray-700 mb-2 flex items-center gap-2">
-                      <BarChart3 size={16} /> Tie-Break Order (drag to reorder)
+                      <BarChart3 size={16} /> Tie-Break Order (priority top → bottom)
                     </h4>
+                    <p className="text-xs text-gray-500 mb-2">
+                      Map section indices to SPR topics (Exam / View Results config). Example: section:1 = HOTS if topic 1 is HOTS.
+                    </p>
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      <button
+                        type="button"
+                        onClick={() => applyOlympiadPreset(subject)}
+                        className="text-xs px-2 py-1 bg-violet-100 text-violet-800 rounded hover:bg-violet-200"
+                      >
+                        Apply olympiad template (1–7 + correct/incorrect)
+                      </button>
+                      <select
+                        className="text-xs border rounded px-2 py-1"
+                        defaultValue=""
+                        onChange={(e) => {
+                          addTieBreakStep(subject, e.target.value);
+                          e.target.value = "";
+                        }}
+                      >
+                        <option value="">+ Add step…</option>
+                        {tieBreakOptions.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                     <div className="space-y-1">
                       {(subject.tieBreakOrder || []).map((criterion, idx) => (
-                        <div key={criterion} className="flex items-center gap-2 bg-gray-50 p-2 rounded">
+                        <div key={`${criterion}-${idx}`} className="flex items-center gap-2 bg-gray-50 p-2 rounded">
                           <span className="w-6 text-center text-sm font-semibold text-gray-400">{idx + 1}</span>
-                          <span className="flex-1 text-sm">
-                            {tieBreakOptions.find(o => o.value === criterion)?.label || criterion}
-                          </span>
+                          <span className="flex-1 text-sm">{tieBreakLabel(criterion, subject)}</span>
                           <button
+                            type="button"
+                            onClick={() => removeTieBreakStep(subject, idx)}
+                            disabled={(subject.tieBreakOrder || []).length <= 1}
+                            className="p-1 text-red-400 hover:text-red-600 disabled:opacity-30"
+                            title="Remove step"
+                          >
+                            <X size={14} />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => moveTieBreak(subject, idx, -1)}
                             disabled={idx === 0}
                             className="p-1 text-gray-400 hover:text-gray-600 disabled:opacity-30"
@@ -334,6 +431,7 @@ const SubjectManagement = () => {
                             <ChevronUp size={14} />
                           </button>
                           <button
+                            type="button"
                             onClick={() => moveTieBreak(subject, idx, 1)}
                             disabled={idx === (subject.tieBreakOrder || []).length - 1}
                             className="p-1 text-gray-400 hover:text-gray-600 disabled:opacity-30"

@@ -7,6 +7,7 @@ import {
   DEFAULT_RATING_BANDS,
   getRatingForPercentage,
   formatRatingDisplay,
+  normalizeRatingScale,
 } from "../utils/ratingScale.js";
 import { isAbsentAttendance } from "../utils/resultRankHelpers.js";
 
@@ -81,18 +82,24 @@ export const getResultConfig = async (req, res) => {
 export const updateResultConfig = async (req, res) => {
   try {
     const { subject, classLevel, batchId = "2024-25" } = req.body;
-    const updateData = req.body;
+    const { topicNames, rankVisibility, ratingScale, qualifyingPercentage } = req.body;
 
     console.log("💾 Saving config for subject:", subject);
-    console.log("💾 topicNames being saved:", updateData.topicNames);
+    console.log("💾 topicNames being saved:", topicNames);
 
     if (!subject) {
       return res.status(400).json({ error: "Subject is required" });
     }
 
+    const setFields = { subject, classLevel: classLevel || "all", batchId };
+    if (topicNames !== undefined) setFields.topicNames = topicNames;
+    if (rankVisibility !== undefined) setFields.rankVisibility = rankVisibility;
+    if (ratingScale !== undefined) setFields.ratingScale = ratingScale;
+    if (qualifyingPercentage !== undefined) setFields.qualifyingPercentage = qualifyingPercentage;
+
     const config = await ResultConfig.findOneAndUpdate(
       { subject, classLevel: classLevel || "all", batchId },
-      { $set: updateData },
+      { $set: setFields },
       { new: true, upsert: true }
     );
 
@@ -379,6 +386,7 @@ export const getSingleStudentResult = async (req, res) => {
       overallRatingEmoji: overallRating.emoji,
       overallRatingDisplay: formatRatingDisplay(overallRating),
       rankVisibility: config.rankVisibility,
+      ratingScale: normalizeRatingScale(config.ratingScale),
       isPublished: config.isPublished,
     };
 

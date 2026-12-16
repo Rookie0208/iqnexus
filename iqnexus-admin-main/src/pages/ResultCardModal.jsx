@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { X, Download, Eye, EyeOff } from "lucide-react";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
+import SubjectPerformanceReport from "../components/SubjectPerformanceReport";
 
 const ResultCardModal = ({ isOpen, onClose, result, config }) => {
   const resultCardRef = useRef(null);
@@ -36,18 +37,6 @@ const ResultCardModal = ({ isOpen, onClose, result, config }) => {
       return 'ADVANCE LEVEL';
     }
     return 'BASIC LEVEL';
-  };
-
-  // Get rating text color (Tailwind classes)
-  const getRatingTextColor = (rating) => {
-    const colors = {
-      'EXCELLENT': 'text-green-600',
-      'GOOD': 'text-blue-600',
-      'AVERAGE': 'text-yellow-600',
-      'IMPROVE': 'text-orange-600',
-      'BAD': 'text-red-600'
-    };
-    return colors[rating] || 'text-gray-600';
   };
 
   // Download as PDF
@@ -132,15 +121,6 @@ const ResultCardModal = ({ isOpen, onClose, result, config }) => {
     } finally {
       setIsDownloading(false);
     }
-  };
-
-  // Get AI Chart range based on percentage
-  const getAIChartRange = (percentage) => {
-    if (percentage >= 80) return '80-100%';
-    if (percentage >= 70) return '70-80%';
-    if (percentage >= 60) return '60-70%';
-    if (percentage >= 45) return '45-60%';
-    return '0-45%';
   };
 
   return (
@@ -313,98 +293,16 @@ const ResultCardModal = ({ isOpen, onClose, result, config }) => {
 
           {/* Topic-wise Performance - Only for present students */}
           {!isNotPresent() && topicPerformance && topicPerformance.length > 0 && (
-            <div className="mb-6">
-              <h3 className="text-sm font-bold text-black uppercase mb-2 border-b border-black pb-1">
-                SUBJECT PERFORMANCE REPORT (SPR)
-              </h3>
-              <table className="w-full border-collapse border border-black text-sm">
-                <thead>
-                  <tr className="bg-gray-200">
-                    <th className="border border-black px-2 py-2 text-left font-bold">TOPIC</th>
-                    <th className="border border-black px-2 py-2 text-center font-bold">PERCENTAGE</th>
-                    {showDetailedView && (
-                      <>
-                        <th className="border border-black px-2 py-2 text-center font-bold">SCORE</th>
-                        <th className="border border-black px-2 py-2 text-center font-bold">TOTAL Q</th>
-                        <th className="border border-black px-2 py-2 text-center font-bold">CORRECT</th>
-                        <th className="border border-black px-2 py-2 text-center font-bold">WRONG</th>
-                        <th className="border border-black px-2 py-2 text-center font-bold">N/A</th>
-                      </>
-                    )}
-                    <th className="border border-black px-2 py-2 text-center font-bold">RATING</th>
-                    <th className="border border-black px-2 py-2 text-center font-bold">AI CHART</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {topicPerformance.map((topic, index) => (
-                    <tr key={index}>
-                      <td className="border border-black px-2 py-2 font-medium">
-                        {index + 1}. {topic.topicName?.toUpperCase() || `SECTION ${index + 1}`}
-                      </td>
-                      <td className="border border-black px-2 py-2 text-center font-bold">
-                        {topic.displayPercentage || `${topic.percentage || 0}%`}
-                      </td>
-                      {showDetailedView && (
-                        <>
-                          <td className="border border-black px-2 py-2 text-center">{topic.marks || 0}</td>
-                          <td className="border border-black px-2 py-2 text-center">{topic.totalQuestions}</td>
-                          <td className="border border-black px-2 py-2 text-center">{topic.correct}</td>
-                          <td className="border border-black px-2 py-2 text-center">{topic.wrong}</td>
-                          <td className="border border-black px-2 py-2 text-center">{topic.notAttempted}</td>
-                        </>
-                      )}
-                      <td className={`border border-black px-2 py-2 text-center font-bold ${getRatingTextColor(topic.rating)}`}>
-                        {topic.ratingEmoji ? `${topic.ratingEmoji} ${topic.rating}` : topic.rating}
-                      </td>
-                      <td className="border border-black px-2 py-2 text-center text-gray-600">
-                        {getAIChartRange(topic.percentage || 0)}
-                      </td>
-                    </tr>
-                  ))}
-                  {/* Total Row */}
-                  <tr className="bg-gray-100 font-bold">
-                    <td className="border border-black px-2 py-2">TOTAL</td>
-                    <td className="border border-black px-2 py-2 text-center">
-                      {resultData.percentage?.toFixed(1) || 0}%
-                    </td>
-                    {showDetailedView && (
-                      <>
-                        <td className="border border-black px-2 py-2 text-center">
-                          {topicPerformance.reduce((sum, t) => sum + (t.marks || 0), 0)}
-                        </td>
-                        <td className="border border-black px-2 py-2 text-center">
-                          {topicPerformance.reduce((sum, t) => sum + (t.totalQuestions || 0), 0)}
-                        </td>
-                        <td className="border border-black px-2 py-2 text-center">
-                          {topicPerformance.reduce((sum, t) => sum + (t.correct || 0), 0)}
-                        </td>
-                        <td className="border border-black px-2 py-2 text-center">
-                          {topicPerformance.reduce((sum, t) => sum + (t.wrong || 0), 0)}
-                        </td>
-                        <td className="border border-black px-2 py-2 text-center">
-                          {topicPerformance.reduce((sum, t) => sum + (t.notAttempted || 0), 0)}
-                        </td>
-                      </>
-                    )}
-                    <td className={`border border-black px-2 py-2 text-center ${getRatingTextColor(result.overallRating)}`}>
-                      {result.overallRatingDisplay || result.overallRating || 'N/A'}
-                    </td>
-                    <td className="border border-black px-2 py-2 text-center text-gray-600">
-                      {getAIChartRange(resultData.percentage || 0)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <SubjectPerformanceReport
+              topicPerformance={topicPerformance}
+              totalPercentage={resultData.percentage}
+              overallRating={result.overallRating}
+              overallRatingEmoji={result.overallRatingEmoji}
+              overallRatingDisplay={result.overallRatingDisplay}
+              ratingScale={result.ratingScale || config?.ratingScale}
+              showDetailedView={showDetailedView}
+            />
           )}
-
-          {/* Rating Legend */}
-          <div className="mb-6 text-xs">
-            <p className="font-bold mb-1">RATING SCALE:</p>
-            <p className="text-gray-600">
-              EXCELLENT (80-100%) | GOOD (70-80%) | AVERAGE (60-70%) | IMPROVE (45-60%) | BAD (0-45%)
-            </p>
-          </div>
 
           {/* Footer */}
           <div className="pt-4 border-t border-black text-center text-xs text-gray-600">

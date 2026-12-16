@@ -1,4 +1,5 @@
 import { Subject } from "../models/subjectModel.js";
+import { isValidTieBreakCriterion } from "../utils/tieBreakRanking.js";
 
 /**
  * Default subjects based on existing hardcoded exam options.
@@ -207,22 +208,12 @@ export const updateTieBreakOrder = async (req, res) => {
     const { code } = req.params;
     const { tieBreakOrder, achieversSectionIndex, higherDifficultyIndex } = req.body;
 
-    const validCriteria = [
-      "totalMarks",
-      "achieversSection",
-      "otherSectionsCombined",
-      "higherDifficulty",
-      "level1Marks",
-      "age",
-      "rollNumber",
-    ];
-    
     if (tieBreakOrder) {
-      const invalid = tieBreakOrder.filter(c => !validCriteria.includes(c));
+      const invalid = tieBreakOrder.filter((c) => !isValidTieBreakCriterion(c));
       if (invalid.length > 0) {
-        return res.status(400).json({ 
-          success: false, 
-          error: `Invalid tie-break criteria: ${invalid.join(", ")}. Valid options: ${validCriteria.join(", ")}` 
+        return res.status(400).json({
+          success: false,
+          error: `Invalid tie-break criteria: ${invalid.join(", ")}. Use totalMarks, section:1…section:20, totalCorrect, totalIncorrect, achieversSection, otherSectionsCombined, higherDifficulty, level1Marks, age, rollNumber.`,
         });
       }
     }

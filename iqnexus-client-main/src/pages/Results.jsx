@@ -5,6 +5,13 @@ import axios from "axios";
 import { BASE_API_URL } from "../Api";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import SubjectPerformanceReport from "../components/SubjectPerformanceReport";
+import {
+  ratingBandForPercent,
+  ratingLegendFromScale,
+  sprRowMeta,
+  sumTopicScores,
+} from "../utils/sprUi";
 
 const Results = () => {
   const student = useSelector((state) => state.auth.user);
@@ -85,27 +92,6 @@ const Results = () => {
     return 'BASIC LEVEL';
   };
 
-  // Get rating text color
-  const getRatingTextColor = (rating) => {
-    const r = String(rating || "").replace(/^[^\w]+/, "").trim().toUpperCase();
-    if (r.includes("EXCEPTIONAL")) return "text-green-700";
-    if (r.includes("EXCELLENT")) return "text-green-600";
-    if (r.includes("VERY GOOD")) return "text-blue-600";
-    if (r === "GOOD" || r.startsWith("GOOD")) return "text-cyan-600";
-    if (r.includes("PROGRESS")) return "text-yellow-600";
-    if (r.includes("DEVELOP")) return "text-orange-600";
-    if (r.includes("EMERG")) return "text-red-600";
-    return "text-gray-600";
-  };
-
-  // Get AI Chart range based on percentage
-  const getAIChartRange = (percentage) => {
-    if (percentage >= 80) return '80-100%';
-    if (percentage >= 70) return '70-80%';
-    if (percentage >= 60) return '60-70%';
-    if (percentage >= 45) return '45-60%';
-    return '0-45%';
-  };
 
   // Check attendance status
   const attendance = result?.result?.attendance?.toUpperCase() || "PRESENT";
@@ -270,26 +256,49 @@ const Results = () => {
           pdf.line(margin, y, pageWidth - margin, y);
           y += 2;
 
-          const topicHead = [["TOPIC", "PERCENTAGE", "RATING", "AI CHART"]];
-          const topicBody = topicPerformance.map((topic, i) => [
-            `${i + 1}. ${(topic.topicName || `SECTION ${i + 1}`).toUpperCase()}`,
-            topic.displayPercentage || `${topic.percentage || 0}%`,
-            topic.rating || "N/A",
-            getAIChartRange(topic.percentage || 0),
-          ]);
+          const perfBarText = (pct) => {
+            const filled = Math.round(Math.min(100, Math.max(0, pct)) / 10);
+            return `${"█".repeat(filled)}${"░".repeat(10 - filled)}`;
+          };
+
+          const topicHead = [["#", "TOPIC", "YOUR", "MAX", "%", "RATING", "PERFORMANCE"]];
+          const topicBody = topicPerformance.map((topic, i) => {
+            const row = sprRowMeta(topic, result?.ratingScale);
+            const ratingText = row.emoji ? `${row.emoji} ${row.label}` : row.label;
+            return [
+              String(i + 1),
+              (topic.topicName || `SECTION ${i + 1}`).toUpperCase(),
+              String(row.yourScore),
+              String(row.maxScore),
+              row.displayPct,
+              ratingText,
+              perfBarText(row.rounded),
+            ];
+          });
+          const totalBand = ratingBandForPercent(resultData.percentage ?? 0, result?.ratingScale);
+          const totals = sumTopicScores(topicPerformance);
+          const overallRatingText =
+            result.overallRatingDisplay || result.overallRating || totalBand.label;
           topicBody.push([
+            "",
             "TOTAL",
-            `${resultData.percentage?.toFixed(1) || 0}%`,
-            result.overallRating || "N/A",
-            getAIChartRange(resultData.percentage || 0),
+            String(totals.yourScore),
+            String(totals.maxScore),
+            `${totalBand.rounded}%`,
+            overallRatingText,
+            perfBarText(totalBand.rounded),
           ]);
 
-          const ratingColors = {
-            EXCELLENT: [22, 163, 74],
-            GOOD: [37, 99, 235],
-            AVERAGE: [202, 138, 4],
-            IMPROVE: [234, 88, 12],
-            BAD: [220, 38, 38],
+          const ratingFill = (label) => {
+            const r = String(label || "").toUpperCase();
+            if (r.includes("EXCEPTIONAL")) return [5, 150, 105];
+            if (r.includes("EXCELLENT")) return [34, 197, 94];
+            if (r.includes("VERY GOOD")) return [59, 130, 246];
+            if (r.includes("GOOD")) return [6, 182, 212];
+            if (r.includes("PROGRESS")) return [245, 158, 11];
+            if (r.includes("DEVELOP")) return [249, 115, 22];
+            if (r.includes("EMERG")) return [244, 63, 94];
+            return [100, 116, 139];
           };
 
           autoTable(pdf, {
@@ -298,25 +307,31 @@ const Results = () => {
             body: topicBody,
             theme: "grid",
             styles: { fontSize: 8, cellPadding: 2.5, lineColor: [44, 82, 130], lineWidth: 0.2, valign: "middle" },
-            headStyles: { fillColor: [26, 54, 93], textColor: [255, 255, 255], fontStyle: "bold" },
+            headStyles: { fillColor: [91, 33, 182], textColor: [255, 255, 255], fontStyle: "bold" },
             columnStyles: {
-              0: { cellWidth: 70, fontStyle: "bold" },
-              1: { halign: "center", cellWidth: 30, fontStyle: "bold" },
-              2: { halign: "center", cellWidth: 30 },
-              3: { halign: "center", cellWidth: 30, textColor: [100, 100, 100] },
+              0: { cellWidth: 8, halign: "center" },
+              1: { cellWidth: 42, fontStyle: "bold" },
+              2: { halign: "center", cellWidth: 14 },
+              3: { halign: "center", cellWidth: 14 },
+              4: { halign: "center", cellWidth: 14, fontStyle: "bold" },
+              5: { halign: "center", cellWidth: 28 },
+              6: { halign: "center", cellWidth: 28, fontSize: 7 },
             },
             didParseCell: (data) => {
-              if (data.section === "body" && data.column.index === 2) {
-                const rating = data.cell.raw;
-                if (ratingColors[rating]) {
-                  data.cell.styles.textColor = ratingColors[rating];
-                  data.cell.styles.fontStyle = "bold";
-                }
-              }
-              // Total row styling
-              if (data.section === "body" && data.row.index === topicBody.length - 1) {
-                data.cell.styles.fillColor = [240, 240, 240];
+              if (data.section === "body" && data.column.index === 5) {
+                const raw = String(data.cell.raw || "");
+                const label = raw.replace(/^[^\w\s]+/, "").trim();
+                const [r, g, b] = ratingFill(label);
+                data.cell.styles.textColor = [255, 255, 255];
+                data.cell.styles.fillColor = [r, g, b];
                 data.cell.styles.fontStyle = "bold";
+              }
+              if (data.section === "body" && data.row.index === topicBody.length - 1) {
+                data.cell.styles.fillColor = [237, 233, 254];
+                data.cell.styles.fontStyle = "bold";
+              }
+              if (data.section === "body" && data.row.index % 2 === 0 && data.row.index < topicBody.length - 1) {
+                if (data.column.index !== 5) data.cell.styles.fillColor = [245, 243, 255];
               }
             },
             margin: { left: margin, right: margin },
@@ -329,7 +344,13 @@ const Results = () => {
       pdf.setFont("helvetica", "bold"); pdf.setFontSize(7.5); pdf.setTextColor(0, 0, 0);
       pdf.text("RATING SCALE:", margin, y);
       pdf.setFont("helvetica", "normal"); pdf.setTextColor(80, 80, 80);
-      pdf.text("EXCELLENT (80-100%)  |  GOOD (70-80%)  |  AVERAGE (60-70%)  |  IMPROVE (45-60%)  |  BAD (0-45%)", margin + 22, y);
+      pdf.text(
+        ratingLegendFromScale(result?.ratingScale),
+        margin,
+        y + 4,
+        { maxWidth: pageWidth - 2 * margin }
+      );
+      y += 4;
       y += 6;
 
       // ── Footer ──
@@ -587,61 +608,15 @@ const Results = () => {
 
               {/* Topic-wise Performance (Simple View) - Only for present students */}
               {!isNotPresent() && topicPerformance && topicPerformance.length > 0 && (
-                <div className="mb-6">
-                  <h3 className="text-sm font-bold text-black uppercase mb-2 border-b border-black pb-1">
-                    SUBJECT PERFORMANCE REPORT (SPR)
-                  </h3>
-                  <table className="w-full border-collapse border border-black text-sm">
-                    <thead>
-                      <tr className="bg-gray-200">
-                        <th className="border border-black px-2 py-2 text-left font-bold">TOPIC</th>
-                        <th className="border border-black px-2 py-2 text-center font-bold">PERCENTAGE</th>
-                        <th className="border border-black px-2 py-2 text-center font-bold">RATING</th>
-                        <th className="border border-black px-2 py-2 text-center font-bold">AI CHART</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {topicPerformance.map((topic, index) => (
-                        <tr key={index}>
-                          <td className="border border-black px-2 py-2 font-medium">
-                            {index + 1}. {topic.topicName?.toUpperCase() || `SECTION ${index + 1}`}
-                          </td>
-                          <td className="border border-black px-2 py-2 text-center font-bold">
-                            {topic.displayPercentage || `${topic.percentage || 0}%`}
-                          </td>
-                          <td className={`border border-black px-2 py-2 text-center font-bold ${getRatingTextColor(topic.rating)}`}>
-                            {topic.ratingEmoji ? `${topic.ratingEmoji} ${topic.rating}` : topic.rating}
-                          </td>
-                          <td className="border border-black px-2 py-2 text-center text-gray-600">
-                            {getAIChartRange(topic.percentage || 0)}
-                          </td>
-                        </tr>
-                      ))}
-                      {/* Total Row */}
-                      <tr className="bg-gray-100 font-bold">
-                        <td className="border border-black px-2 py-2">TOTAL</td>
-                        <td className="border border-black px-2 py-2 text-center">
-                          {resultData.percentage?.toFixed(1) || 0}%
-                        </td>
-                        <td className={`border border-black px-2 py-2 text-center ${getRatingTextColor(result.overallRating)}`}>
-                          {result.overallRatingDisplay || result.overallRating || 'N/A'}
-                        </td>
-                        <td className="border border-black px-2 py-2 text-center text-gray-600">
-                          {getAIChartRange(resultData.percentage || 0)}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                <SubjectPerformanceReport
+                  topicPerformance={topicPerformance}
+                  totalPercentage={resultData.percentage}
+                  overallRating={result.overallRating}
+                  overallRatingEmoji={result.overallRatingEmoji}
+                  overallRatingDisplay={result.overallRatingDisplay}
+                  ratingScale={result.ratingScale}
+                />
               )}
-
-              {/* Rating Legend */}
-              <div className="mb-6 text-xs">
-                <p className="font-bold mb-1">RATING SCALE:</p>
-                <p className="text-gray-600">
-                  Exceptional (90–100%) | Excellent (80–89%) | Very Good (70–79%) | Good (60–69%) | Progressing (50–59%) | Developing (40–49%) | Emerging (&lt;40%)
-                </p>
-              </div>
 
               {/* Footer */}
               <div className="pt-4 border-t border-black text-center text-xs text-gray-600">

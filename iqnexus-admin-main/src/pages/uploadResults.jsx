@@ -554,8 +554,9 @@ const Uploadresults = () => {
                                 <ul className="ml-2 space-y-0.5">
                                   <li>• ROLL NO, ATTENDANCE, CLASS (NURSERY/LKG/UKG), SECTION</li>
                                   <li>• p1 … p30 — student answers (A/B). Q1…Q30 also accepted</li>
-                                  <li>• Scores only first 20 (NURSERY), 25 (LKG), or 30 (UKG) answers</li>
-                                  <li>• Section count & marks come from the answer-key scoring pattern (1…N sections)</li>
+                                  <li>• Questions scored = answer key <strong>scoring pattern</strong> (totalQuestions may differ by class, e.g. Nursery &gt; 20)</li>
+                                  <li>• Section count, question ranges & marks per question all come from that pattern (1…N sections)</li>
+                                  <li>• Extra p-columns beyond totalQuestions are ignored; unanswered cells inside the range score 0</li>
                                 </ul>
                                 <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
                                   Upload the matching answer key (Answer Key page, IQKG1/IQKG2 + class) before this file.

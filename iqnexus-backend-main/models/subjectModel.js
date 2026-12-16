@@ -76,8 +76,8 @@ const SubjectSchema = new mongoose.Schema({
   },
 
   // Tie-break criteria order (array of criteria in priority order)
-  // Spec: totalMarks → achieversSection → otherSectionsCombined → age → rollNumber
-  // Legacy "higherDifficulty" still accepted for older configs.
+  // Supports section:1 … section:N, totalCorrect, totalIncorrect (olympiad-style)
+  // Legacy: achieversSection, otherSectionsCombined, higherDifficulty, age, rollNumber
   tieBreakOrder: {
     type: [String],
     default: ["totalMarks", "achieversSection", "otherSectionsCombined", "age", "rollNumber"],
