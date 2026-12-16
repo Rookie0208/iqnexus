@@ -452,17 +452,15 @@ function drawSignaturesAndId(doc, info) {
     DEFAULT_ACADEMIC_SIGN_PATH
   );
 
-  drawSignerBlock(doc, 285, lineY, founderTitle, founderSign, process.env.CERT_FOUNDER_NAME, {
-    graphicSize: { maxW: 220, maxH: 72 },
+  /* Signature PNGs were on the wrong side — swap images, keep titles on original sides */
+  drawSignerBlock(doc, 285, lineY, founderTitle, academicSign, process.env.CERT_FOUNDER_NAME, {
+    graphicSize: { maxW: 240, maxH: 96 },
     skipTitleBelow: false,
   });
 
-  const academicFullGraphic =
-    String(process.env.CERT_ACADEMIC_SIGNATURE_INCLUDES_TEXT || "true").toLowerCase() !==
-    "false";
-  drawSignerBlock(doc, 1195, lineY, academicTitle, academicSign, process.env.CERT_ACADEMIC_HEAD_NAME, {
-    graphicSize: { maxW: 240, maxH: 108 },
-    skipTitleBelow: academicFullGraphic,
+  drawSignerBlock(doc, 1195, lineY, academicTitle, founderSign, process.env.CERT_ACADEMIC_HEAD_NAME, {
+    graphicSize: { maxW: 220, maxH: 72 },
+    skipTitleBelow: false,
   });
 
   const id = String(info.certificateId || "").trim() || "—";

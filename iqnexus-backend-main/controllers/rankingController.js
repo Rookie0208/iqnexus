@@ -3,11 +3,14 @@ import { KINDERGARTEN_STUDENT } from "../models/kindergarten.model.js";
 import { School } from "../models/schoolModel.js";
 import { ResultConfig } from "../models/resultConfigModel.js";
 import { Subject } from "../models/subjectModel.js";
-import {
-  getAchieverSection,
-  sumOtherSectionScores,
-} from "../utils/resultSections.js";
 import { percentileFromIntlRank } from "../utils/resultRankHelpers.js";
+import {
+  compareStudents,
+  DEFAULT_TIE_BREAK_ORDER,
+  normalizeTieBreakOrder,
+} from "../utils/tieBreakRanking.js";
+
+export { DEFAULT_TIE_BREAK_ORDER };
 
 /**
  * Get exam field map dynamically from the Subject collection.
@@ -196,153 +199,6 @@ export const recalculateQualification = async (req, res) => {
 // ═══════════════════════════════════════════════════════════
 // 2. RANKING ENGINE WITH TIE-BREAKING
 // ═══════════════════════════════════════════════════════════
-
-/** Spec default: Total → Achiever → Other sections combined → DOB (younger) → lower roll */
-export const DEFAULT_TIE_BREAK_ORDER = [
-  "totalMarks",
-  "achieversSection",
-  "otherSectionsCombined",
-  "age",
-  "rollNumber",
-];
-
-const sumOtherSections = (student, resultKey, achieverIdx) => {
-  const result = student.result?.[resultKey] || {};
-  // Prefer dynamic sections[] when present
-  if (Array.isArray(result.sections) && result.sections.length > 0) {
-    return sumOtherSectionScores(result, achieverIdx);
-  }
-  let sum = 0;
-  for (let i = 1; i <= 5; i++) {
-    if (i === achieverIdx) continue;
-    sum += result[`section${i}`]?.score ?? 0;
-  }
-  return sum;
-};
-
-const compareRollNumbers = (a, b) => {
-  const rollA = String(a.rollNo ?? "").trim();
-  const rollB = String(b.rollNo ?? "").trim();
-  const numA = Number(rollA);
-  const numB = Number(rollB);
-  if (
-    Number.isFinite(numA) &&
-    Number.isFinite(numB) &&
-    String(numA) === rollA &&
-    String(numB) === rollB
-  ) {
-    return numA - numB; // lower roll = higher rank
-  }
-  return rollA.localeCompare(rollB, undefined, { numeric: true, sensitivity: "base" });
-};
-
-/**
- * Ensure configured order includes uniqueness criteria.
- * Always appends rollNumber last if missing so ranks can be unique.
- */
-const normalizeTieBreakOrder = (order) => {
-  const base =
-    Array.isArray(order) && order.length > 0
-      ? [...order]
-      : [...DEFAULT_TIE_BREAK_ORDER];
-
-  if (
-    !base.includes("otherSectionsCombined") &&
-    !base.includes("higherDifficulty")
-  ) {
-    const ai = base.indexOf("achieversSection");
-    base.splice(ai >= 0 ? ai + 1 : 1, 0, "otherSectionsCombined");
-  }
-
-  if (!base.includes("rollNumber")) {
-    base.push("rollNumber");
-  }
-  return base;
-};
-
-/**
- * Compare two students using configurable tie-break criteria.
- * Returns <0 if a ranks higher, >0 if b ranks higher.
- * Always ends with roll-number compare so ordering is total (unique ranks).
- */
-const compareStudents = (a, b, tieBreakOrder, resultKey, subjectConfig) => {
-  const order = normalizeTieBreakOrder(tieBreakOrder);
-  const achieverIdx = subjectConfig?.achieversSectionIndex || 5;
-
-  for (const criterion of order) {
-    let diff = 0;
-
-    switch (criterion) {
-      case "totalMarks": {
-        const scoreA = a.result?.[resultKey]?.total?.score ?? 0;
-        const scoreB = b.result?.[resultKey]?.total?.score ?? 0;
-        diff = scoreB - scoreA; // Higher is better
-        break;
-      }
-      case "achieversSection": {
-        const achieverA =
-          getAchieverSection(a.result?.[resultKey], achieverIdx)?.score ??
-          a.result?.[resultKey]?.[`section${achieverIdx}`]?.score ??
-          0;
-        const achieverB =
-          getAchieverSection(b.result?.[resultKey], achieverIdx)?.score ??
-          b.result?.[resultKey]?.[`section${achieverIdx}`]?.score ??
-          0;
-        diff = achieverB - achieverA;
-        break;
-      }
-      case "otherSectionsCombined": {
-        const achA = getAchieverSection(a.result?.[resultKey], achieverIdx);
-        const achB = getAchieverSection(b.result?.[resultKey], achieverIdx);
-        const idxA = achA?.index ?? achieverIdx;
-        const idxB = achB?.index ?? achieverIdx;
-        const otherA = sumOtherSections(a, resultKey, idxA);
-        const otherB = sumOtherSections(b, resultKey, idxB);
-        diff = otherB - otherA;
-        break;
-      }
-      case "higherDifficulty": {
-        // Legacy single-section criterion (kept for existing subject configs)
-        const diffIdx = subjectConfig?.higherDifficultyIndex || 4;
-        const diffKey = `section${diffIdx}`;
-        const diffA = a.result?.[resultKey]?.[diffKey]?.score ?? 0;
-        const diffB = b.result?.[resultKey]?.[diffKey]?.score ?? 0;
-        diff = diffB - diffA;
-        break;
-      }
-      case "level1Marks": {
-        const l1Subject = subjectConfig?.linkedLevel1Subject;
-        if (l1Subject) {
-          const l1Key = subjectConfig?.linkedLevel1ResultKey || l1Subject;
-          const l1A = a.result?.[l1Key]?.total?.score ?? 0;
-          const l1B = b.result?.[l1Key]?.total?.score ?? 0;
-          diff = l1B - l1A;
-        }
-        break;
-      }
-      case "age": {
-        // Younger preferred (later DOB)
-        const dobA = a.dob ? new Date(a.dob) : new Date(0);
-        const dobB = b.dob ? new Date(b.dob) : new Date(0);
-        const tA = Number.isNaN(dobA.getTime()) ? 0 : dobA.getTime();
-        const tB = Number.isNaN(dobB.getTime()) ? 0 : dobB.getTime();
-        diff = tB - tA;
-        break;
-      }
-      case "rollNumber": {
-        diff = compareRollNumbers(a, b);
-        break;
-      }
-      default:
-        break;
-    }
-
-    if (diff !== 0) return diff;
-  }
-
-  // Absolute uniqueness fallback (even if rollNumber was omitted somehow)
-  return compareRollNumbers(a, b);
-};
 
 /**
  * POST /calculate-ranks

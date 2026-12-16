@@ -978,10 +978,14 @@ export const getAllResults = async (req, res) => {
       success: true,
       data: results,
       hasExamConfig: !!examConfig,
-      examConfig: examConfig ? {
-        topicNames: examConfig.topicNames,
-        isPublished: examConfig.isPublished
-      } : null,
+      examConfig: examConfig
+        ? {
+            topicNames: examConfig.topicNames,
+            isPublished: examConfig.isPublished,
+            ratingScale: examConfig.ratingScale,
+            rankVisibility: examConfig.rankVisibility,
+          }
+        : null,
       pagination: {
         currentPage: Number(page),
         totalPages: Math.ceil(totalCount / Number(limit)),

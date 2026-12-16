@@ -6,9 +6,12 @@ import CalendarYearSelect from "../components/CalendarYearSelect";
 import * as XLSX from "xlsx";
 import { 
   Search, Download, Filter, RefreshCw, ChevronLeft, ChevronRight, Eye, FileText, 
-  Settings, Save, Send, EyeOff, Check, X, Loader2, Trophy, Target, User, AlertCircle
+  Settings, Save, Send, EyeOff, Check, X, Loader2, Trophy, Target, User, AlertCircle, Award
 } from "lucide-react";
 import ResultCardModal from "./ResultCardModal";
+import RatingScaleEditor from "../components/RatingScaleEditor";
+import SubjectPerformanceReport from "../components/SubjectPerformanceReport";
+import { defaultRatingScale, ratingBandForPercent } from "../utils/sprUi";
 
 const ViewResults = () => {
   const [results, setResults] = useState([]);
@@ -53,6 +56,8 @@ const ViewResults = () => {
     classRank: true,
     sectionRank: true
   });
+
+  const [ratingScale, setRatingScale] = useState(() => defaultRatingScale());
   
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -195,6 +200,11 @@ const ViewResults = () => {
         setCurrentConfig(res.data.config);
         setTopicNames(res.data.config.topicNames || defaultTopicNames);
         setRankVisibility(res.data.config.rankVisibility || defaultRankVisibility);
+        if (res.data.config.ratingScale?.bands?.length) {
+          setRatingScale(res.data.config.ratingScale);
+        } else {
+          setRatingScale(defaultRatingScale());
+        }
         setHasExamConfig(true);
         setShowConfigWarning(false);
       } else {
@@ -225,7 +235,8 @@ const ViewResults = () => {
         subject: selectedSubject?.value,
         classLevel: 'all',
         topicNames,
-        rankVisibility
+        rankVisibility,
+        ratingScale,
       });
       if (res.data.success) {
         setCurrentConfig(res.data.config);
@@ -340,6 +351,9 @@ const ViewResults = () => {
           }));
           if (res.data.examConfig.topicNames) {
             setTopicNames(res.data.examConfig.topicNames);
+          }
+          if (res.data.examConfig.ratingScale?.bands?.length) {
+            setRatingScale(res.data.examConfig.ratingScale);
           }
         }
       }
@@ -492,11 +506,13 @@ const ViewResults = () => {
         }
       }
     }
-    if (ratingScale) {
-      if (rounded >= (ratingScale.excellent?.min ?? 90)) return ratingScale.excellent?.label || 'Exceptional';
-      if (rounded >= (ratingScale.good?.min ?? 80)) return ratingScale.good?.label || 'Excellent';
-      if (rounded >= (ratingScale.average?.min ?? 70)) return ratingScale.average?.label || 'Very Good';
-      if (rounded >= (ratingScale.improve?.min ?? 50)) return ratingScale.improve?.label || 'Progressing';
+    if (ratingScale && !ratingScale.bands?.length) {
+      if (rounded >= 90) return ratingScale.excellent?.label || 'Exceptional';
+      if (rounded >= 80) return ratingScale.good?.label || 'Excellent';
+      if (rounded >= 70) return ratingScale.average?.label || 'Very Good';
+      if (rounded >= 60) return ratingScale.good?.label || 'Good';
+      if (rounded >= 50) return ratingScale.improve?.label || 'Progressing';
+      if (rounded >= 40) return ratingScale.improve?.label || 'Developing';
       return ratingScale.bad?.label || 'Emerging';
     }
     if (rounded >= 90) return 'Exceptional';
@@ -510,6 +526,40 @@ const ViewResults = () => {
 
   // Demo result data for preview
   const demoResult = results.length > 0 ? results[0] : null;
+
+  const buildPreviewTopicPerformance = () => {
+    if (!demoResult) return [];
+    const rows = [];
+    const sectionsList = Array.isArray(demoResult.sections) ? demoResult.sections : [];
+    for (let i = 1; i <= 5; i++) {
+      const name = topicNames[`section${i}`];
+      if (!name || !String(name).trim()) continue;
+      const sec =
+        demoResult[`section${i}`] ||
+        sectionsList.find((s) => Number(s.index) === i) ||
+        null;
+      const marks = sec?.score ?? 0;
+      const maxScore = sec?.maxScore ?? sec?.totalCount ?? 0;
+      const pct =
+        sec?.percentage ??
+        (maxScore > 0 ? Math.round((marks / maxScore) * 100) : 0);
+      const band = ratingBandForPercent(pct, ratingScale);
+      rows.push({
+        sectionNumber: i,
+        topicName: name,
+        marks,
+        totalMarks: maxScore,
+        percentage: pct,
+        roundedPercentage: band.rounded,
+        rating: band.label,
+        ratingEmoji: band.emoji,
+        ratingColor: band.color,
+      });
+    }
+    return rows;
+  };
+
+  const previewTopicPerformance = buildPreviewTopicPerformance();
 
   // Custom select styles matching theme
   const selectStyles = {
@@ -808,6 +858,21 @@ const ViewResults = () => {
                   </div>
                 </div>
 
+                {/* Rating scale (emoji, labels, colors) */}
+                <div>
+                  <h4 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide flex items-center gap-2">
+                    <Award size={16} className="text-violet-500" />
+                    SPR Rating Scale
+                  </h4>
+                  <p className="text-xs text-gray-500 mb-2">
+                    Ratings use rounded %. Emojis and bar colors apply on student result cards.
+                  </p>
+                  <RatingScaleEditor
+                    bands={ratingScale?.bands || []}
+                    onChange={(bands) => setRatingScale({ bands })}
+                  />
+                </div>
+
                 {/* Rank Visibility Configuration */}
                 <div>
                   <h4 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide flex items-center gap-2">
@@ -939,7 +1004,9 @@ const ViewResults = () => {
                             <td className="border border-black px-2 py-1 font-semibold bg-gray-100">MARKS</td>
                             <td className="border border-black px-2 py-1 font-bold">{demoResult.score ?? 0} / 100</td>
                             <td className="border border-black px-2 py-1 font-semibold bg-gray-100">PERCENTAGE</td>
-                            <td className="border border-black px-2 py-1 font-bold">{demoResult.percentage?.toFixed(1) || 0}%</td>
+                            <td className="border border-black px-2 py-1 font-bold">
+                              {Number(demoResult.percentage ?? 0).toFixed(1)}%
+                            </td>
                           </tr>
                           <tr>
                             <td className="border border-black px-2 py-1 font-semibold bg-gray-100">RATING</td>
@@ -993,70 +1060,15 @@ const ViewResults = () => {
                         </div>
                       </div>
 
-                      {/* Subject Performance Report (SPR) */}
-                      <div className="mb-2">
-                        <p className="text-xs font-bold text-black uppercase mb-1 border-b border-black pb-1">
-                          SUBJECT PERFORMANCE REPORT (SPR)
-                        </p>
-                        <table className="w-full border-collapse text-xs">
-                          <thead>
-                            <tr className="bg-gray-200">
-                              <th className="border border-black px-1 py-1 text-left font-bold text-[10px]">TOPIC</th>
-                              <th className="border border-black px-1 py-1 text-center font-bold text-[10px]">%</th>
-                              <th className="border border-black px-1 py-1 text-center font-bold text-[10px]">RATING</th>
-                              <th className="border border-black px-1 py-1 text-center font-bold text-[10px]">AI CHART</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {Object.entries(topicNames).map(([key, name], index) => {
-                              if (!name || name.trim() === '') return null;
-                              const sampleRatings = ['EXCELLENT', 'GOOD', 'AVERAGE', 'IMPROVE', 'BAD'];
-                              const sampleRating = sampleRatings[index % sampleRatings.length];
-                              const samplePercentages = [92, 75, 65, 52, 30];
-                              const samplePct = samplePercentages[index % samplePercentages.length];
-                              const getRatingClass = (rating) => {
-                                const classes = {
-                                  'EXCELLENT': 'text-green-600',
-                                  'GOOD': 'text-blue-600',
-                                  'AVERAGE': 'text-yellow-600',
-                                  'IMPROVE': 'text-orange-600',
-                                  'BAD': 'text-red-600'
-                                };
-                                return classes[rating] || 'text-gray-600';
-                              };
-                              return (
-                                <tr key={key}>
-                                  <td className="border border-black px-1 py-1 font-medium text-[10px]">
-                                    {index + 1}. {name.toUpperCase()}
-                                  </td>
-                                  <td className="border border-black px-1 py-1 text-center font-bold text-[10px]">
-                                    {samplePct}%
-                                  </td>
-                                  <td className={`border border-black px-1 py-1 text-center font-bold text-[10px] ${getRatingClass(sampleRating)}`}>
-                                    {sampleRating}
-                                  </td>
-                                  <td className="border border-black px-1 py-1 text-center text-gray-600 text-[10px]">
-                                    {sampleRating === 'EXCELLENT' ? '80-100%' : sampleRating === 'GOOD' ? '70-80%' : sampleRating === 'AVERAGE' ? '60-70%' : sampleRating === 'IMPROVE' ? '45-60%' : '0-45%'}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                            {/* Total Row */}
-                            <tr className="bg-gray-100 font-bold">
-                              <td className="border border-black px-1 py-1 text-[10px]">TOTAL</td>
-                              <td className="border border-black px-1 py-1 text-center font-bold text-[10px]">
-                                {demoResult.percentage?.toFixed(1) || 0}%
-                              </td>
-                              <td className="border border-black px-1 py-1 text-center text-[10px]">
-                                {getRating(demoResult.percentage || 0)}
-                              </td>
-                              <td className="border border-black px-1 py-1 text-center text-gray-600 text-[10px]">
-                                {demoResult.percentage >= 80 ? '80-100%' : demoResult.percentage >= 70 ? '70-80%' : demoResult.percentage >= 60 ? '60-70%' : demoResult.percentage >= 45 ? '45-60%' : '0-45%'}
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
+                      {previewTopicPerformance.length > 0 && (
+                        <SubjectPerformanceReport
+                          compact
+                          topicPerformance={previewTopicPerformance}
+                          totalPercentage={demoResult.percentage}
+                          overallRating={getRating(demoResult.percentage || 0, ratingScale)}
+                          ratingScale={ratingScale}
+                        />
+                      )}
 
                       {/* Footer */}
                       <div className="pt-2 border-t border-black text-center text-[9px] text-gray-500">
