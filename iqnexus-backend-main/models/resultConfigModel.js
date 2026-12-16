@@ -23,13 +23,23 @@ const ResultConfigSchema = new mongoose.Schema({
     default: "2024-25",
   },
   
-  // Topic names for each section (Section 1-5)
+  // Topic names per SPR section (section1 … section10 keys in object)
   topicNames: {
-    section1: { type: String, default: "Section 1" },
-    section2: { type: String, default: "Section 2" },
-    section3: { type: String, default: "Section 3" },
-    section4: { type: String, default: "Section 4" },
-    section5: { type: String, default: "Section 5" },
+    type: mongoose.Schema.Types.Mixed,
+    default: () => ({
+      section1: "Section 1",
+      section2: "Section 2",
+      section3: "Section 3",
+      section4: "Section 4",
+      section5: "Section 5",
+    }),
+  },
+
+  topicCount: {
+    type: Number,
+    default: 5,
+    min: 1,
+    max: 10,
   },
   
   // Rank visibility settings

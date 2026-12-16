@@ -17,6 +17,12 @@ import {
   Search,
 } from "lucide-react";
 import { BASE_URL } from "../Api";
+import {
+  buildTopicNamesForSave,
+  defaultTopicNames,
+  inferTopicCount,
+  MAX_EXAM_SECTIONS,
+} from "../utils/topicNamesConfig";
 
 const ExamManagement = () => {
   const [exams, setExams] = useState([]);
@@ -35,13 +41,7 @@ const ExamManagement = () => {
     classLevel: "all",
     batchId: "2024-25",
     topicCount: 5,
-    topicNames: {
-      section1: "",
-      section2: "",
-      section3: "",
-      section4: "",
-      section5: "",
-    },
+    topicNames: defaultTopicNames(5),
     rankVisibility: {
       schoolRank: true,
       zonalRank: true,
@@ -114,7 +114,19 @@ const ExamManagement = () => {
   const saveExam = async (examData) => {
     setSaving(true);
     try {
-      const res = await axios.post(`${BASE_URL}/result-config`, examData);
+      const { topicNames, topicCount } = buildTopicNamesForSave(
+        examData.topicNames,
+        examData.topicCount
+      );
+      const payload = {
+        subject: examData.subject,
+        classLevel: examData.classLevel || "all",
+        batchId: examData.batchId || "2024-25",
+        topicNames,
+        topicCount,
+        rankVisibility: examData.rankVisibility,
+      };
+      const res = await axios.post(`${BASE_URL}/result-config`, payload);
       if (res.data.success) {
         setMessage({ type: "success", text: "Exam configuration saved successfully!" });
         fetchExams();
@@ -154,15 +166,12 @@ const ExamManagement = () => {
     examOptions.find(o => o.value === exam.subject)?.label.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  // Get topic count from topicNames
-  const getTopicCount = (topicNames) => {
-    if (!topicNames) return 5;
-    return Object.values(topicNames).filter(name => name && name.trim() !== "").length || 5;
-  };
+  const getTopicCount = (exam) =>
+    inferTopicCount(exam?.topicNames, exam?.topicCount);
 
   // Render topic inputs
   const renderTopicInputs = (exam, isEditing, onChange) => {
-    const topicCount = exam.topicCount || 5;
+    const topicCount = getTopicCount(exam);
     const topics = [];
     
     for (let i = 1; i <= topicCount; i++) {
@@ -286,7 +295,7 @@ const ExamManagement = () => {
                           {examInfo?.label || exam.subject}
                         </h3>
                         <p className="text-sm text-gray-500">
-                          {getTopicCount(exam.topicNames)} topics configured • 
+                          {getTopicCount(exam)} topics configured • 
                           Class: {exam.classLevel === "all" ? "All Classes" : ["NURSERY", "LKG", "UKG", "KD"].includes(exam.classLevel) ? (exam.classLevel === "NURSERY" ? "Nursery" : exam.classLevel === "KD" ? "KG (legacy)" : exam.classLevel) : `Class ${exam.classLevel}`} • 
                           {exam.isPublished ? (
                             <span className="text-green-600"> Published</span>
@@ -337,14 +346,24 @@ const ExamManagement = () => {
                             <div className="mb-4">
                               <label className="text-sm text-gray-600 mb-1 block">Number of Topics:</label>
                               <select
-                                value={exam.topicCount || 5}
+                                value={getTopicCount(exam)}
                                 onChange={(e) => {
-                                  const updated = { ...exam, topicCount: parseInt(e.target.value) };
+                                  const newCount = parseInt(e.target.value, 10);
+                                  const names = { ...exam.topicNames };
+                                  for (let i = 1; i <= newCount; i++) {
+                                    const k = `section${i}`;
+                                    if (names[k] == null) names[k] = "";
+                                  }
+                                  const updated = {
+                                    ...exam,
+                                    topicCount: newCount,
+                                    topicNames: names,
+                                  };
                                   setExams(exams.map(ex => ex._id === exam._id ? updated : ex));
                                 }}
                                 className="px-3 py-2 border border-purple-300 rounded-lg focus:ring-2 focus:ring-purple-500"
                               >
-                                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
+                                {Array.from({ length: MAX_EXAM_SECTIONS }, (_, i) => i + 1).map(n => (
                                   <option key={n} value={n}>{n} Topics</option>
                                 ))}
                               </select>
@@ -509,7 +528,15 @@ const ExamManagement = () => {
                   </label>
                   <select
                     value={newExam.topicCount}
-                    onChange={(e) => setNewExam({ ...newExam, topicCount: parseInt(e.target.value) })}
+                    onChange={(e) => {
+                      const newCount = parseInt(e.target.value, 10);
+                      const names = { ...newExam.topicNames };
+                      for (let i = 1; i <= newCount; i++) {
+                        const k = `section${i}`;
+                        if (names[k] == null) names[k] = "";
+                      }
+                      setNewExam({ ...newExam, topicCount: newCount, topicNames: names });
+                    }}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500"
                   >
                     {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (

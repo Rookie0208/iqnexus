@@ -797,10 +797,15 @@ export const getAllResults = async (req, res) => {
         noAdmitCards: true,
         message: "No admit cards have been generated yet. Please generate admit cards first before viewing or uploading results.",
         hasExamConfig: !!examConfig,
-        examConfig: examConfig ? {
-          topicNames: examConfig.topicNames,
-          isPublished: examConfig.isPublished
-        } : null,
+        examConfig: examConfig
+          ? {
+              topicNames: examConfig.topicNames,
+              topicCount: examConfig.topicCount,
+              isPublished: examConfig.isPublished,
+              ratingScale: examConfig.ratingScale,
+              rankVisibility: examConfig.rankVisibility,
+            }
+          : null,
         pagination: {
           currentPage: Number(page),
           totalPages: 0,
@@ -981,6 +986,7 @@ export const getAllResults = async (req, res) => {
       examConfig: examConfig
         ? {
             topicNames: examConfig.topicNames,
+            topicCount: examConfig.topicCount,
             isPublished: examConfig.isPublished,
             ratingScale: examConfig.ratingScale,
             rankVisibility: examConfig.rankVisibility,

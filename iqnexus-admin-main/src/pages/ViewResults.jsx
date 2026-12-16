@@ -12,6 +12,13 @@ import ResultCardModal from "./ResultCardModal";
 import RatingScaleEditor from "../components/RatingScaleEditor";
 import SubjectPerformanceReport from "../components/SubjectPerformanceReport";
 import { defaultRatingScale, ratingBandForPercent } from "../utils/sprUi";
+import {
+  buildTopicNamesForSave,
+  defaultTopicNames as makeDefaultTopicNames,
+  inferTopicCount,
+  MAX_EXAM_SECTIONS,
+  topicNameEntries,
+} from "../utils/topicNamesConfig";
 
 const ViewResults = () => {
   const [results, setResults] = useState([]);
@@ -39,13 +46,8 @@ const ViewResults = () => {
   const [isPublishing, setIsPublishing] = useState(false);
   
   // Topic names for configuration
-  const [topicNames, setTopicNames] = useState({
-    section1: 'Section 1',
-    section2: 'Section 2',
-    section3: 'Section 3',
-    section4: 'Section 4',
-    section5: 'Section 5'
-  });
+  const [topicNames, setTopicNames] = useState(() => makeDefaultTopicNames(5));
+  const [topicCount, setTopicCount] = useState(5);
 
   // Rank visibility toggles
   const [rankVisibility, setRankVisibility] = useState({
@@ -172,14 +174,6 @@ const ViewResults = () => {
   }, []);
 
   // Default topic/rank state
-  const defaultTopicNames = {
-    section1: 'Section 1',
-    section2: 'Section 2',
-    section3: 'Section 3',
-    section4: 'Section 4',
-    section5: 'Section 5'
-  };
-
   const defaultRankVisibility = {
     schoolRank: true,
     zonalRank: true,
@@ -198,7 +192,9 @@ const ViewResults = () => {
       });
       if (res.data.success && res.data.config) {
         setCurrentConfig(res.data.config);
-        setTopicNames(res.data.config.topicNames || defaultTopicNames);
+        const names = res.data.config.topicNames || makeDefaultTopicNames(5);
+        setTopicNames(names);
+        setTopicCount(inferTopicCount(names, res.data.config.topicCount));
         setRankVisibility(res.data.config.rankVisibility || defaultRankVisibility);
         if (res.data.config.ratingScale?.bands?.length) {
           setRatingScale(res.data.config.ratingScale);
@@ -210,7 +206,8 @@ const ViewResults = () => {
       } else {
         // No config found - reset to defaults
         setCurrentConfig(null);
-        setTopicNames(defaultTopicNames);
+        setTopicNames(makeDefaultTopicNames(5));
+        setTopicCount(5);
         setRankVisibility(defaultRankVisibility);
         setHasExamConfig(false);
       }
@@ -231,15 +228,21 @@ const ViewResults = () => {
   const handleSaveConfig = async () => {
     setIsSavingConfig(true);
     try {
+      const normalized = buildTopicNamesForSave(topicNames, topicCount);
       const res = await axios.post(`${BASE_URL}/result-config`, {
         subject: selectedSubject?.value,
         classLevel: 'all',
-        topicNames,
+        topicNames: normalized.topicNames,
+        topicCount: normalized.topicCount,
         rankVisibility,
         ratingScale,
       });
       if (res.data.success) {
         setCurrentConfig(res.data.config);
+        if (res.data.config?.topicNames) {
+          setTopicNames(res.data.config.topicNames);
+          setTopicCount(inferTopicCount(res.data.config.topicNames, res.data.config.topicCount));
+        }
         alert("Configuration saved successfully!");
       }
     } catch (error) {
@@ -351,6 +354,12 @@ const ViewResults = () => {
           }));
           if (res.data.examConfig.topicNames) {
             setTopicNames(res.data.examConfig.topicNames);
+            setTopicCount(
+              inferTopicCount(
+                res.data.examConfig.topicNames,
+                res.data.examConfig.topicCount
+              )
+            );
           }
           if (res.data.examConfig.ratingScale?.bands?.length) {
             setRatingScale(res.data.examConfig.ratingScale);
@@ -531,7 +540,8 @@ const ViewResults = () => {
     if (!demoResult) return [];
     const rows = [];
     const sectionsList = Array.isArray(demoResult.sections) ? demoResult.sections : [];
-    for (let i = 1; i <= 5; i++) {
+    const count = inferTopicCount(topicNames, topicCount);
+    for (let i = 1; i <= count; i++) {
       const name = topicNames[`section${i}`];
       if (!name || !String(name).trim()) continue;
       const sec =
@@ -840,18 +850,43 @@ const ViewResults = () => {
                     <Target size={16} className="text-blue-500" />
                     Topic Names for SPR (Subject Performance Report)
                   </h4>
+                  <div className="mb-3">
+                    <label className="text-xs text-gray-500 font-medium">Number of SPR topics</label>
+                    <select
+                      value={topicCount}
+                      onChange={(e) => {
+                        const newCount = parseInt(e.target.value, 10);
+                        setTopicCount(newCount);
+                        setTopicNames((prev) => {
+                          const next = { ...prev };
+                          for (let i = 1; i <= newCount; i++) {
+                            const k = `section${i}`;
+                            if (next[k] == null) next[k] = `Section ${i}`;
+                          }
+                          return next;
+                        });
+                      }}
+                      className="mt-1 px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                    >
+                      {Array.from({ length: MAX_EXAM_SECTIONS }, (_, i) => i + 1).map((n) => (
+                        <option key={n} value={n}>{n} topics</option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="grid grid-cols-1 gap-3">
-                    {Object.entries(topicNames).map(([key, value]) => (
+                    {topicNameEntries(topicNames, topicCount).map(([key, value]) => (
                       <div key={key} className="flex items-center gap-3">
                         <label className="w-24 text-xs text-gray-500 font-medium">
-                          {key.replace('section', 'Section ')}:
+                          {key.replace("section", "Section ")}:
                         </label>
                         <input
                           type="text"
                           value={value}
-                          onChange={(e) => setTopicNames(prev => ({ ...prev, [key]: e.target.value }))}
+                          onChange={(e) =>
+                            setTopicNames((prev) => ({ ...prev, [key]: e.target.value }))
+                          }
                           className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
-                          placeholder={`Enter topic name`}
+                          placeholder="Enter topic name"
                         />
                       </div>
                     ))}

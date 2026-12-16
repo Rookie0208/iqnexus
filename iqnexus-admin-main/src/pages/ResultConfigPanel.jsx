@@ -2,6 +2,13 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { BASE_URL } from "../Api";
 import { Settings, Save, Send, Eye, EyeOff, Check, X, Loader2 } from "lucide-react";
+import {
+  buildTopicNamesForSave,
+  defaultTopicNames,
+  inferTopicCount,
+  MAX_EXAM_SECTIONS,
+  topicNameEntries,
+} from "../utils/topicNamesConfig";
 
 const ResultConfigPanel = ({ subject, classLevel, onConfigChange }) => {
   const [config, setConfig] = useState(null);
@@ -11,13 +18,8 @@ const ResultConfigPanel = ({ subject, classLevel, onConfigChange }) => {
   const [showConfig, setShowConfig] = useState(false);
 
   // Topic names for each section
-  const [topicNames, setTopicNames] = useState({
-    section1: 'Topic 1',
-    section2: 'Topic 2',
-    section3: 'Topic 3',
-    section4: 'Topic 4',
-    section5: 'Topic 5'
-  });
+  const [topicNames, setTopicNames] = useState(() => defaultTopicNames(5));
+  const [topicCount, setTopicCount] = useState(5);
 
   // Rank visibility toggles
   const [rankVisibility, setRankVisibility] = useState({
@@ -44,7 +46,9 @@ const ResultConfigPanel = ({ subject, classLevel, onConfigChange }) => {
       });
       if (res.data.success && res.data.config) {
         setConfig(res.data.config);
-        setTopicNames(res.data.config.topicNames || topicNames);
+        const names = res.data.config.topicNames || defaultTopicNames(5);
+        setTopicNames(names);
+        setTopicCount(inferTopicCount(names, res.data.config.topicCount));
         setRankVisibility(res.data.config.rankVisibility || rankVisibility);
         if (onConfigChange) {
           onConfigChange(res.data.config);
@@ -60,11 +64,13 @@ const ResultConfigPanel = ({ subject, classLevel, onConfigChange }) => {
   const handleSaveConfig = async () => {
     setIsSaving(true);
     try {
+      const normalized = buildTopicNamesForSave(topicNames, topicCount);
       const res = await axios.post(`${BASE_URL}/result-config`, {
         subject,
         classLevel,
-        topicNames,
-        rankVisibility
+        topicNames: normalized.topicNames,
+        topicCount: normalized.topicCount,
+        rankVisibility,
       });
       if (res.data.success) {
         setConfig(res.data.config);
@@ -159,8 +165,31 @@ const ResultConfigPanel = ({ subject, classLevel, onConfigChange }) => {
                 <h4 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">
                   Topic Names for SPR (Subject Performance Report)
                 </h4>
+                <div className="mb-3">
+                  <label className="block text-xs text-gray-500 mb-1">Number of topics</label>
+                  <select
+                    value={topicCount}
+                    onChange={(e) => {
+                      const n = parseInt(e.target.value, 10);
+                      setTopicCount(n);
+                      setTopicNames((prev) => {
+                        const next = { ...prev };
+                        for (let i = 1; i <= n; i++) {
+                          const k = `section${i}`;
+                          if (next[k] == null) next[k] = `Section ${i}`;
+                        }
+                        return next;
+                      });
+                    }}
+                    className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                  >
+                    {Array.from({ length: MAX_EXAM_SECTIONS }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {Object.entries(topicNames).map(([key, value]) => (
+                  {topicNameEntries(topicNames, topicCount).map(([key, value]) => (
                     <div key={key}>
                       <label className="block text-xs text-gray-500 mb-1">
                         {key.replace('section', 'Section ')}

@@ -10,6 +10,10 @@ import {
   normalizeRatingScale,
 } from "../utils/ratingScale.js";
 import { isAbsentAttendance } from "../utils/resultRankHelpers.js";
+import {
+  inferTopicCount,
+  normalizeTopicNamesConfig,
+} from "../utils/topicNamesConfig.js";
 
 // Exam code mapping
 const examFieldMap = {
@@ -69,7 +73,11 @@ export const getResultConfig = async (req, res) => {
       });
     }
 
-    res.status(200).json({ success: true, config });
+    const plain = config.toObject();
+    if (plain.topicCount == null) {
+      plain.topicCount = inferTopicCount(plain.topicNames, plain.topicCount);
+    }
+    res.status(200).json({ success: true, config: plain });
   } catch (error) {
     console.error("Error getting result config:", error);
     res.status(500).json({ error: "Failed to get result configuration" });
@@ -82,7 +90,8 @@ export const getResultConfig = async (req, res) => {
 export const updateResultConfig = async (req, res) => {
   try {
     const { subject, classLevel, batchId = "2024-25" } = req.body;
-    const { topicNames, rankVisibility, ratingScale, qualifyingPercentage } = req.body;
+    const { topicNames, topicCount, rankVisibility, ratingScale, qualifyingPercentage } =
+      req.body;
 
     console.log("💾 Saving config for subject:", subject);
     console.log("💾 topicNames being saved:", topicNames);
@@ -92,7 +101,14 @@ export const updateResultConfig = async (req, res) => {
     }
 
     const setFields = { subject, classLevel: classLevel || "all", batchId };
-    if (topicNames !== undefined) setFields.topicNames = topicNames;
+    if (topicNames !== undefined || topicCount !== undefined) {
+      const normalized = normalizeTopicNamesConfig(
+        topicNames ?? {},
+        topicCount
+      );
+      setFields.topicNames = normalized.topicNames;
+      setFields.topicCount = normalized.topicCount;
+    }
     if (rankVisibility !== undefined) setFields.rankVisibility = rankVisibility;
     if (ratingScale !== undefined) setFields.ratingScale = ratingScale;
     if (qualifyingPercentage !== undefined) setFields.qualifyingPercentage = qualifyingPercentage;
@@ -105,7 +121,11 @@ export const updateResultConfig = async (req, res) => {
 
     console.log("💾 Config saved, topicNames in DB:", config.topicNames);
 
-    res.status(200).json({ success: true, config });
+    const plain = config.toObject ? config.toObject() : config;
+    if (plain.topicCount == null) {
+      plain.topicCount = inferTopicCount(plain.topicNames, plain.topicCount);
+    }
+    res.status(200).json({ success: true, config: plain });
   } catch (error) {
     console.error("Error updating result config:", error);
     res.status(500).json({ error: "Failed to update result configuration" });
@@ -448,8 +468,12 @@ export const getPublishedResult = async (req, res) => {
  */
 export const getAllConfigs = async (req, res) => {
   try {
-    const configs = await ResultConfig.find({}).sort({ subject: 1, classLevel: 1 });
-    res.status(200).json({ success: true, configs });
+    const configs = await ResultConfig.find({}).sort({ subject: 1, classLevel: 1 }).lean();
+    const enriched = configs.map((c) => ({
+      ...c,
+      topicCount: c.topicCount ?? inferTopicCount(c.topicNames, c.topicCount),
+    }));
+    res.status(200).json({ success: true, configs: enriched });
   } catch (error) {
     console.error("Error getting all configs:", error);
     res.status(500).json({ error: "Failed to get configurations" });

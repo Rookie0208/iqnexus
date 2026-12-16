@@ -1,5 +1,6 @@
 import { getResultSections } from "./resultSections.js";
 import { getRatingForPercentage } from "./ratingScale.js";
+import { legacySectionLoopMax } from "./topicNamesConfig.js";
 
 /**
  * Build topic-wise rows for student result / portal (KG sections[] or legacy section1–5).
@@ -67,7 +68,8 @@ export function buildTopicPerformance(resultData, config = {}) {
     return topicPerformance;
   }
 
-  for (let i = 1; i <= 5; i++) {
+  const sectionMax = legacySectionLoopMax(config);
+  for (let i = 1; i <= sectionMax; i++) {
     const section = resultData[`section${i}`];
     const topicName = topicNamesObj?.[`section${i}`] || `Section ${i}`;
     const defaultName = `Section ${i}`;
