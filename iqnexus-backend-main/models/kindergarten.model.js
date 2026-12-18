@@ -1,5 +1,8 @@
 import mongoose from "mongoose";
+import { buildKgExamResultSchema } from "../utils/studentResultSchema.js";
+
 const Schema = mongoose.Schema;
+const kgExamResult = buildKgExamResultSchema();
 
 const KindergartenStudentSchema = new Schema(
     {
@@ -148,54 +151,8 @@ const KindergartenStudentSchema = new Schema(
         // Section-wise result schema for KG exams.
         // Prefer result.*.sections[] (1…N). section1–section5 kept for legacy dual-write.
         result: {
-            IQKD1: {
-                attendance: { type: String, enum: ['PRESENT', 'ABSENT', 'DISQUALIFIED'] },
-                scoringPattern: { type: mongoose.Schema.Types.Mixed },
-                sections: [
-                    {
-                        index: Number,
-                        label: String,
-                        isAchiever: Boolean,
-                        score: Number,
-                        percentage: Number,
-                        correctCount: Number,
-                        totalCount: Number,
-                        unAttempted: Number,
-                        maxScore: Number,
-                    },
-                ],
-                section1: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                section2: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                section3: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                section4: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                section5: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                total: { score: Number, rank: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                passOrFail: String,
-            },
-            IQKD2: {
-                attendance: { type: String, enum: ['PRESENT', 'ABSENT', 'DISQUALIFIED'] },
-                scoringPattern: { type: mongoose.Schema.Types.Mixed },
-                sections: [
-                    {
-                        index: Number,
-                        label: String,
-                        isAchiever: Boolean,
-                        score: Number,
-                        percentage: Number,
-                        correctCount: Number,
-                        totalCount: Number,
-                        unAttempted: Number,
-                        maxScore: Number,
-                    },
-                ],
-                section1: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                section2: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                section3: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                section4: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                section5: { score: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                total: { score: Number, rank: Number, percentage: Number, correctCount: Number, totalCount: Number, unAttempted: Number },
-                passOrFail: String,
-            },
+            IQKD1: kgExamResult,
+            IQKD2: kgExamResult,
         },
     },
     { timestamps: true }

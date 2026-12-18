@@ -3,7 +3,16 @@ import axios from "axios";
 import Select from "react-select";
 import { BASE_URL } from "../Api";
 import CalendarYearSelect from "../components/CalendarYearSelect";
-import { Download, FileSpreadsheet, FileText, Loader2, Trash2 } from "lucide-react";
+import {
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  Send,
+  Trash2,
+  EyeOff,
+  Sparkles,
+} from "lucide-react";
 
 const CERT_TYPES = [
   { value: "participation", label: "Participation" },
@@ -50,6 +59,9 @@ const CertificateManager = () => {
   const [mobNo, setMobNo] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
+  const [publishStatus, setPublishStatus] = useState(null);
+
+  const effectiveBatchId = calendarYear || "2024-25";
 
   useEffect(() => {
     axios
@@ -107,6 +119,66 @@ const CertificateManager = () => {
       });
   }, []);
 
+  const refreshPublishStatus = async () => {
+    if (["prize", "l1", "l2"].includes(certType) && !selectedSubject?.value) {
+      setPublishStatus(null);
+      return;
+    }
+    try {
+      const params = {
+        certType,
+        batchId: effectiveBatchId,
+      };
+      if (certType !== "participation" && selectedSubject?.value) {
+        params.subject = selectedSubject.value;
+      }
+      const res = await axios.get(`${BASE_URL}/certificate-publish-status`, { params });
+      if (res.data?.success) setPublishStatus(res.data);
+    } catch {
+      setPublishStatus(null);
+    }
+  };
+
+  useEffect(() => {
+    refreshPublishStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [certType, calendarYear, selectedSubject?.value]);
+
+  const handlePublishCertificates = async (publish) => {
+    if (["prize", "l1", "l2"].includes(certType) && !selectedSubject?.value) {
+      setMessage({
+        type: "error",
+        text: "Select a subject before publishing this certificate type to students.",
+      });
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await axios.post(`${BASE_URL}/publish-certificates`, {
+        certType,
+        batchId: effectiveBatchId,
+        subject: selectedSubject?.value || undefined,
+        publish,
+      });
+      setMessage({
+        type: "success",
+        text: res.data?.message || (publish ? "Published to students" : "Unpublished"),
+      });
+      await refreshPublishStatus();
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text:
+          err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Failed to update certificate publish status",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const buildBulkBody = () => ({
     schoolCode: Number(schoolCode),
     type: certType,
@@ -132,21 +204,54 @@ const CertificateManager = () => {
     window.URL.revokeObjectURL(url);
   };
 
-  const handleBulk = async (format) => {
+  const validateBulkFilters = () => {
     if (!schoolCode) {
       setMessage({ type: "error", text: "School is required" });
-      return;
+      return false;
     }
-    if (
-      ["prize", "l1", "l2"].includes(certType) &&
-      !selectedSubject?.value
-    ) {
+    if (["prize", "l1", "l2"].includes(certType) && !selectedSubject?.value) {
       setMessage({
         type: "error",
         text: "Select a subject for Merit/Achievement certificates (required for ranks and level/subject on the PDF).",
       });
-      return;
+      return false;
     }
+    return true;
+  };
+
+  /** Generate per-student PDFs in storage (students see them only after publish). */
+  const handleGenerateCertificates = async () => {
+    if (!validateBulkFilters()) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await axios.post(`${BASE_URL}/generate-certificates-bulk`, {
+        ...buildBulkBody(),
+        format: "pdf",
+        storeOnly: true,
+      });
+      setMessage({
+        type: "success",
+        text:
+          res.data?.message ||
+          `Generated ${res.data?.storedCount ?? ""} certificate(s). Use Publish when students should access them.`,
+      });
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text:
+          err.response?.data?.error ||
+          err.response?.data?.message ||
+          err.message ||
+          "Certificate generation failed",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBulk = async (format) => {
+    if (!validateBulkFilters()) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -168,7 +273,7 @@ const CertificateManager = () => {
       );
       setMessage({
         type: "success",
-        text: `Bulk ${format.toUpperCase()} downloaded${count ? ` (${count})` : ""}.`,
+        text: `Bulk ${format.toUpperCase()} generated and downloaded${count ? ` (${count} students; individual PDFs also saved for the portal)` : ""}.`,
       });
     } catch (err) {
       let text = `Bulk ${format} generation failed`;
@@ -231,6 +336,7 @@ const CertificateManager = () => {
       const gen = await axios.post(`${BASE_URL}/generate/${certType}`, {
         mobNo: String(mobNo).trim(),
         force: true,
+        adminRequest: true,
         subject: selectedSubject?.value || undefined,
         examLevel: examLevel || undefined,
         calendarYear: calendarYear || undefined,
@@ -388,29 +494,87 @@ const CertificateManager = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => handleBulk("pdf")}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50 text-sm font-medium"
-          >
-            {busy ? <Loader2 className="animate-spin" size={16} /> : <Download size={16} />}
-            Download PDF
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => handleBulk("excel")}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-md hover:bg-emerald-700 disabled:opacity-50 text-sm font-medium"
-          >
-            {busy ? (
-              <Loader2 className="animate-spin" size={16} />
-            ) : (
-              <FileSpreadsheet size={16} />
-            )}
-            Download Excel
-          </button>
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+          <h2 className="font-semibold text-gray-800">Step 1 — Generate certificates</h2>
+          <p className="text-sm text-gray-600">
+            Creates one PDF per student and saves it for the portal. Students still cannot open
+            them until you publish (step 2).
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleGenerateCertificates}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 text-sm font-medium"
+            >
+              {busy ? <Loader2 className="animate-spin" size={16} /> : <Sparkles size={16} />}
+              Generate certificates
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleBulk("pdf")}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50 text-sm font-medium"
+            >
+              {busy ? <Loader2 className="animate-spin" size={16} /> : <Download size={16} />}
+              Generate &amp; download combined PDF
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => handleBulk("excel")}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-700 text-white rounded-md hover:bg-emerald-800 disabled:opacity-50 text-sm font-medium"
+            >
+              {busy ? (
+                <Loader2 className="animate-spin" size={16} />
+              ) : (
+                <FileSpreadsheet size={16} />
+              )}
+              Generate &amp; download Excel
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-blue-200 bg-slate-50 p-4 space-y-3">
+          <h2 className="font-semibold text-gray-800">Step 2 — Publish to student portal</h2>
+          <p className="text-sm text-gray-600">
+            After generation, publish when students should view or download their certificate.
+          </p>
+          {publishStatus && (
+            <p
+              className={`text-sm font-medium ${
+                publishStatus.published ? "text-green-700" : "text-amber-700"
+              }`}
+            >
+              {publishStatus.published
+                ? `✓ Published for session ${effectiveBatchId}${
+                    publishStatus.certificatesPublishedAt
+                      ? ` (${new Date(publishStatus.certificatesPublishedAt).toLocaleString()})`
+                      : ""
+                  }`
+                : `Not published for session ${effectiveBatchId}`}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={busy || publishStatus?.published}
+              onClick={() => handlePublishCertificates(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 text-sm font-medium"
+            >
+              {busy ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}
+              Publish certificates
+            </button>
+            <button
+              type="button"
+              disabled={busy || !publishStatus?.published}
+              onClick={() => handlePublishCertificates(false)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-gray-600 text-white rounded-md hover:bg-gray-700 disabled:opacity-50 text-sm font-medium"
+            >
+              {busy ? <Loader2 className="animate-spin" size={16} /> : <EyeOff size={16} />}
+              Unpublish
+            </button>
+          </div>
         </div>
 
         <hr className="border-gray-200" />
@@ -435,8 +599,8 @@ const CertificateManager = () => {
               onClick={handleSingleGenerate}
               className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50 text-sm font-medium"
             >
-              {busy ? <Loader2 className="animate-spin" size={16} /> : <Download size={16} />}
-              Generate & download
+              {busy ? <Loader2 className="animate-spin" size={16} /> : <Sparkles size={16} />}
+              Generate certificate
             </button>
             <button
               type="button"

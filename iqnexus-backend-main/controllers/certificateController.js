@@ -21,6 +21,15 @@ import {
 import { isKgClass, kgStudentsClassQuery } from "../utils/kgHelpers.js";
 import { isKgExamSubject, normalizeKgExamSubject } from "../utils/kgScoringConfig.js";
 import { resolveRanksForCertificate } from "../utils/resultDisplayRanks.js";
+import { ResultConfig } from "../models/resultConfigModel.js";
+import {
+  certTypeToPublishField,
+  configSubjectForCertPublish,
+  denyIfStudentCertificatesNotPublished,
+  findCertificatePublishConfig,
+  isCertificateTypePublished,
+  isStudentPortalRequest,
+} from "../utils/certificatePublish.js";
 
 const KG_RESULT_KEYS = new Set(["IQKD1", "IQKD2"]);
 
@@ -273,8 +282,24 @@ const toCertInfo = (student, extras = {}) => {
 export const fetchCertificate = async (req, res) => {
   const { mobNo } = req.params;
   const type = normalizeCertType(req.query.type || "participation");
+  const batchId = req.query.batchId || "2024-25";
+  const subject = req.query.subject;
 
   try {
+    if (isStudentPortalRequest(req)) {
+      if (type !== "participation" && !subject) {
+        return res.status(400).json({
+          error: "subject is required for this certificate type",
+        });
+      }
+      const denied = await denyIfStudentCertificatesNotPublished(req, res, {
+        certType: type,
+        subject,
+        batchId,
+      });
+      if (denied) return;
+    }
+
     let studentData = studentCache[mobNo] || (await fetchDataByMobile(mobNo));
     const student = Array.isArray(studentData) ? studentData[0] : studentData;
 
@@ -310,6 +335,14 @@ export const generateDocument = async (req, res) => {
   const { mobNo, force = false, subject, examLevel, calendarYear } = req.body;
 
   try {
+    if (!req.body.adminRequest) {
+      return res.status(403).json({
+        error: "Certificate generation is restricted to administrators",
+        message:
+          "Students can view certificates only after your school publishes them.",
+      });
+    }
+
     if (!CERT_TYPES.includes(type)) {
       return res.status(400).json({
         error: `Invalid type. Use: ${CERT_TYPES.join(", ")}`,
@@ -478,6 +511,7 @@ export const generateCertificatesBulk = async (req, res) => {
       section,
       subject,
       examLevel,
+      storeOnly = false,
     } = req.body;
 
     const certType = normalizeCertType(type);
@@ -700,6 +734,14 @@ export const generateCertificatesBulk = async (req, res) => {
       session: yearLabel,
     };
 
+    if (storeOnly) {
+      return res.status(200).json({
+        success: true,
+        storedCount: infos.length,
+        message: `Generated and saved ${infos.length} certificate(s) for the student portal. Publish when students should see them.`,
+      });
+    }
+
     if (outFormat === "excel") {
       const buffer = generateBulkExcelBuffer(infos, certType, filterMeta);
       const filename = `${certType}_certificates_school_${schoolCode}.xlsx`;
@@ -796,5 +838,126 @@ export const verifyCertificatePublic = async (req, res) => {
       error: "Verification failed",
       details: error.message,
     });
+  }
+};
+
+/**
+ * POST /publish-certificates
+ * body: { certType, publish, batchId, subject?, adminId? }
+ */
+export const publishCertificates = async (req, res) => {
+  try {
+    const {
+      subject,
+      batchId = "2024-25",
+      certType,
+      publish = true,
+      adminId,
+    } = req.body;
+
+    const field = certTypeToPublishField(certType);
+    if (!field) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid certType. Use: participation, l1, l2, prize`,
+      });
+    }
+
+    const normalizedType = normalizeCertType(certType);
+    const publishSubject = configSubjectForCertPublish(normalizedType, subject);
+    if (normalizedType !== "participation" && !publishSubject) {
+      return res.status(400).json({
+        success: false,
+        error: "Subject is required for this certificate type",
+      });
+    }
+
+    const update = {
+      [`certificatePublish.${field}`]: Boolean(publish),
+    };
+    if (publish) {
+      update.certificatesPublishedAt = new Date();
+      update.certificatesPublishedBy = adminId || "admin";
+    }
+
+    const config = await ResultConfig.findOneAndUpdate(
+      { subject: publishSubject, classLevel: "all", batchId },
+      { $set: update },
+      { new: true, upsert: true }
+    );
+
+    const typeLabel =
+      normalizedType === "participation"
+        ? "Participation"
+        : normalizedType.toUpperCase();
+
+    res.status(200).json({
+      success: true,
+      message: publish
+        ? `${typeLabel} certificates published to students for this session`
+        : `${typeLabel} certificates unpublished (hidden from students)`,
+      config,
+      published: Boolean(config.certificatePublish?.[field]),
+    });
+  } catch (error) {
+    console.error("Error publishing certificates:", error);
+    res.status(500).json({ success: false, error: "Failed to publish certificates" });
+  }
+};
+
+/**
+ * GET /certificate-publish-status?certType=&batchId=&subject=
+ */
+export const getCertificatePublishStatus = async (req, res) => {
+  try {
+    const { subject, batchId = "2024-25", certType } = req.query;
+    if (!certType) {
+      return res.status(400).json({ success: false, error: "certType is required" });
+    }
+
+    const field = certTypeToPublishField(certType);
+    if (!field) {
+      return res.status(400).json({ success: false, error: "Invalid certType" });
+    }
+
+    const normalizedType = normalizeCertType(certType);
+    if (normalizedType !== "participation" && !subject) {
+      return res.status(400).json({
+        success: false,
+        error: "subject is required for this certificate type",
+      });
+    }
+
+    const config = await findCertificatePublishConfig({
+      subject,
+      certType: normalizedType,
+      batchId,
+    });
+    const published = await isCertificateTypePublished({
+      subject,
+      certType: normalizedType,
+      batchId,
+    });
+
+    res.status(200).json({
+      success: true,
+      published,
+      certType: normalizedType,
+      batchId,
+      subject:
+        normalizedType === "participation"
+          ? configSubjectForCertPublish(normalizedType, subject)
+          : subject,
+      certificatePublish: config?.certificatePublish || {
+        participation: false,
+        l1: false,
+        l2: false,
+        prize: false,
+      },
+      certificatesPublishedAt: config?.certificatesPublishedAt || null,
+    });
+  } catch (error) {
+    console.error("Error getting certificate publish status:", error);
+    res.status(500).json({ success: false, error: "Failed to get publish status" });
   }
 };

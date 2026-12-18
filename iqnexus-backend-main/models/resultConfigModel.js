@@ -75,6 +75,24 @@ const ResultConfigSchema = new mongoose.Schema({
     type: String,
     default: null,
   },
+
+  /** Student portal access per certificate type (admin must publish after generating PDFs) */
+  certificatePublish: {
+    participation: { type: Boolean, default: false },
+    l1: { type: Boolean, default: false },
+    l2: { type: Boolean, default: false },
+    prize: { type: Boolean, default: false },
+  },
+
+  certificatesPublishedAt: {
+    type: Date,
+    default: null,
+  },
+
+  certificatesPublishedBy: {
+    type: String,
+    default: null,
+  },
   
   // Rating scale configuration
   ratingScale: {
