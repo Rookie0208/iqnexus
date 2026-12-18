@@ -120,3 +120,7 @@ iqnexus/
 ```
 
 See [aws-deploy/README.md](aws-deploy/README.md) for AWS details.
+
+
+to connect local db
+docker exec -it iqnexus-mongodb mongosh "Epoch-olympiad-foundation_New"
