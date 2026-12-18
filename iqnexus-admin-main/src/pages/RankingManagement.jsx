@@ -110,11 +110,20 @@ const RankingManagement = () => {
         batchId: selectedBatch
       });
       if (res.data.success) {
-        setRankingResult(res.data.data);
-        showMessage("success", `Ranks calculated for ${res.data.data.totalStudents} students (${res.data.data.tiesFound} ties resolved)`);
+        const rankedCount = res.data.rankedCount ?? 0;
+        setRankingResult({
+          totalStudents: rankedCount,
+          ranked: rankedCount,
+          tiesFound: res.data.tiesFound ?? 0,
+          tiesResolved: res.data.tiesResolved ?? 0,
+        });
+        const detail = res.data.message || `Ranks calculated for ${rankedCount} student${rankedCount === 1 ? "" : "s"}.`;
+        showMessage("success", detail);
+      } else {
+        showMessage("error", res.data.error || "Ranking failed");
       }
     } catch (err) {
-      showMessage("error", err.response?.data?.error || "Ranking failed");
+      showMessage("error", err.response?.data?.error || err.message || "Ranking failed");
     }
     setLoading(false);
   };

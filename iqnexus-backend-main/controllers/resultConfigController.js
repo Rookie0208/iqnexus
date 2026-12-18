@@ -9,7 +9,10 @@ import {
   formatRatingDisplay,
   normalizeRatingScale,
 } from "../utils/ratingScale.js";
-import { isAbsentAttendance } from "../utils/resultRankHelpers.js";
+import {
+  isAbsentAttendance,
+  percentileFromIntlRank,
+} from "../utils/resultRankHelpers.js";
 import {
   inferTopicCount,
   normalizeTopicNamesConfig,
@@ -361,6 +364,23 @@ export const getSingleStudentResult = async (req, res) => {
     const overallPercentage = resultData.total?.percentage || 0;
     const overallRating = getRatingForPercentage(overallPercentage, config.ratingScale);
 
+    let percentile =
+      resultData.percentileScore != null
+        ? resultData.percentileScore
+        : resultData.total?.percentile;
+    if (
+      (percentile == null || percentile === 0) &&
+      ranks.internationalRank > 0 &&
+      !isAbsentAttendance(resultData.attendance)
+    ) {
+      const poolSize = await StudentModel.countDocuments({
+        [`result.${resultKey}.attendance`]: "PRESENT",
+        [`result.${resultKey}.total.score`]: { $exists: true },
+      });
+      percentile = percentileFromIntlRank(ranks.internationalRank, poolSize);
+    }
+    if (percentile == null) percentile = 0;
+
     // Build response in format expected by frontend
     const response = {
       student: {
@@ -389,7 +409,7 @@ export const getSingleStudentResult = async (req, res) => {
           ? Math.round(resultData.total.score / (resultData.total.percentage / 100))
           : 100,
         percentage: resultData.total?.percentage ?? 0,
-        percentile: resultData.percentileScore || resultData.total?.percentile || 0,
+        percentile,
         qualifiedForLevel2: resultData.passOrFail?.toUpperCase() === "PASS",
         passOrFail: resultData.passOrFail || "N/A",
         // Calculated Ranks

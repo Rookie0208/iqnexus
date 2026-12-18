@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Download, FileText } from "lucide-react";
+import { Download, FileText, Eye } from "lucide-react";
 import { useSelector } from "react-redux";
 import axios from "axios";
 import { BASE_API_URL } from "../Api";
@@ -17,67 +17,82 @@ const Certificates = () => {
   const [certificateBlob, setCertificateBlob] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   const certType = LEVEL_TO_TYPE[selectedLevel] || "participation";
   const mobNo = student?.["Mob No"] || student?.mobNo;
 
-  const fetchCertificate = async () => {
+  const revokeCertUrl = () => {
+    if (certificate) URL.revokeObjectURL(certificate);
+  };
+
+  useEffect(() => {
+    revokeCertUrl();
+    setCertificate(null);
+    setCertificateBlob(null);
+    setError("");
+    setHasLoaded(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedLevel]);
+
+  useEffect(() => () => revokeCertUrl(), []);
+
+  const fetchCertificateBlob = async () => {
+    const response = await axios.get(
+      `${BASE_API_URL}/fetch-certificate/${encodeURIComponent(mobNo)}`,
+      {
+        params: { type: certType },
+        responseType: "blob",
+      }
+    );
+    return response.data;
+  };
+
+  /** Student-triggered load: fetch existing cert or generate once, then show PDF. */
+  const handleViewCertificate = async () => {
     if (!mobNo) {
       setError("Student mobile number missing");
       return;
     }
     setLoading(true);
     setError("");
+    revokeCertUrl();
     setCertificate(null);
     setCertificateBlob(null);
+    setHasLoaded(false);
+
     try {
-      // Ensure certificate exists (idempotent if already stored)
+      let blob = null;
       try {
+        blob = await fetchCertificateBlob();
+      } catch (fetchErr) {
+        if (fetchErr.response?.status !== 404) throw fetchErr;
         await axios.post(`${BASE_API_URL}/generate/${certType}`, {
           mobNo,
           force: false,
         });
-      } catch (genErr) {
-        // Continue to fetch — may already exist
-        console.warn("Generate skipped/failed:", genErr?.response?.data || genErr.message);
+        blob = await fetchCertificateBlob();
       }
 
-      const response = await axios.get(
-        `${BASE_API_URL}/fetch-certificate/${encodeURIComponent(mobNo)}`,
-        {
-          params: { type: certType },
-          responseType: "blob",
-        }
-      );
-
-      if (response.status === 200 && response.data) {
-        const blob = response.data;
-        // PDFs aren't images — use object URL for iframe/embed
+      if (blob) {
         const url = URL.createObjectURL(blob);
         setCertificate(url);
         setCertificateBlob(blob);
+        setHasLoaded(true);
       } else {
-        setError("Failed to fetch certificate.");
+        setError("Failed to load certificate.");
       }
     } catch (err) {
-      console.error("Error fetching certificate:", err);
+      console.error("Error loading certificate:", err);
       setError(
         err.response?.status === 404
-          ? "No certificate available yet. Ask your school/admin to generate it."
+          ? "No certificate available yet. Ask your school or admin to publish it."
           : "Error loading certificate."
       );
     } finally {
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    fetchCertificate();
-    return () => {
-      if (certificate) URL.revokeObjectURL(certificate);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [student, selectedLevel]);
 
   return (
     <div className="space-y-4 w-full h-full p-4">
@@ -100,10 +115,22 @@ const Certificates = () => {
         </select>
       </div>
 
+      <div className="flex flex-wrap justify-center gap-3">
+        <button
+          type="button"
+          onClick={handleViewCertificate}
+          disabled={loading || !mobNo}
+          className="bg-blue-600 text-white px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-md hover:bg-blue-700 transition-all disabled:opacity-50"
+        >
+          <Eye size={18} />
+          {loading ? "Loading…" : hasLoaded ? "Reload certificate" : "View certificate"}
+        </button>
+      </div>
+
       <div className="flex justify-center">
         <div className="rounded-md p-2 w-full max-w-4xl">
           {loading ? (
-            <div className="text-center text-gray-500">Loading Certificate...</div>
+            <div className="text-center text-gray-500 py-12">Loading certificate…</div>
           ) : certificate ? (
             <iframe
               title="Certificate PDF"
@@ -111,8 +138,12 @@ const Certificates = () => {
               className="w-full h-[70vh] border rounded"
             />
           ) : (
-            <div className="text-center text-red-500">
-              {error || "No Certificate Available"}
+            <div className="text-center text-gray-600 py-12 border border-dashed border-gray-300 rounded-lg">
+              {error ? (
+                <p className="text-red-600">{error}</p>
+              ) : (
+                <p>Select a certificate type and click <strong>View certificate</strong> to open your PDF.</p>
+              )}
             </div>
           )}
         </div>
@@ -120,6 +151,7 @@ const Certificates = () => {
 
       <div className="flex flex-col md:flex-row justify-center items-center mt-4">
         <button
+          type="button"
           onClick={() => {
             if (certificateBlob) {
               const url = URL.createObjectURL(certificateBlob);

@@ -1,8 +1,7 @@
 import React, { useRef, useState } from "react";
 import { X, Download, Eye, EyeOff } from "lucide-react";
-import html2canvas from "html2canvas";
-import jsPDF from "jspdf";
 import SubjectPerformanceReport from "../components/SubjectPerformanceReport";
+import { downloadResultCardPdf } from "../utils/resultCardPdf";
 
 const ResultCardModal = ({ isOpen, onClose, result, config }) => {
   const resultCardRef = useRef(null);
@@ -39,85 +38,20 @@ const ResultCardModal = ({ isOpen, onClose, result, config }) => {
     return 'BASIC LEVEL';
   };
 
-  // Download as PDF
   const handleDownloadPDF = async () => {
-    if (!resultCardRef.current) {
-      console.error('Result card ref not found');
-      alert('Unable to generate PDF. Please try again.');
+    if (!result) {
+      alert("Unable to generate PDF. Please try again.");
       return;
     }
 
     setIsDownloading(true);
     try {
-      const element = resultCardRef.current;
-      
-      // Clone element to avoid modifying the original
-      const clone = element.cloneNode(true);
-      clone.style.position = 'absolute';
-      clone.style.left = '-9999px';
-      clone.style.top = '0';
-      clone.style.width = element.offsetWidth + 'px';
-      document.body.appendChild(clone);
-
-      // Convert all oklch colors to rgb
-      const convertColors = (el) => {
-        const computed = window.getComputedStyle(el);
-        const props = ['color', 'backgroundColor', 'borderColor', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor'];
-        props.forEach(prop => {
-          const value = computed[prop];
-          if (value && value.includes('oklch')) {
-            // Force to a safe fallback
-            if (prop === 'backgroundColor') {
-              el.style.backgroundColor = value.includes('0 0 0') ? '#000' : value.includes('1 0 0') ? '#fff' : '#f3f4f6';
-            } else if (prop === 'color') {
-              el.style.color = '#000';
-            } else {
-              el.style[prop] = '#000';
-            }
-          }
-        });
-        Array.from(el.children).forEach(convertColors);
-      };
-      convertColors(clone);
-
-      const canvas = await html2canvas(clone, {
-        scale: 2,
-        useCORS: true,
-        allowTaint: true,
-        logging: false,
-        backgroundColor: '#ffffff',
+      await downloadResultCardPdf(result, {
+        fileName: `Result_${student.rollNo || "Student"}_${resultData.subject || "Exam"}.pdf`,
       });
-
-      document.body.removeChild(clone);
-
-      const imgData = canvas.toDataURL('image/png', 1.0);
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4'
-      });
-
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-      const imgWidth = canvas.width;
-      const imgHeight = canvas.height;
-      
-      const margin = 10;
-      const maxWidth = pdfWidth - (margin * 2);
-      const maxHeight = pdfHeight - (margin * 2);
-      
-      const ratio = Math.min(maxWidth / imgWidth, maxHeight / imgHeight);
-      const finalWidth = imgWidth * ratio;
-      const finalHeight = imgHeight * ratio;
-      
-      const imgX = (pdfWidth - finalWidth) / 2;
-      const imgY = margin;
-
-      pdf.addImage(imgData, 'PNG', imgX, imgY, finalWidth, finalHeight);
-      pdf.save(`Result_${student.rollNo || 'Student'}_${resultData.subject || 'Exam'}.pdf`);
     } catch (error) {
-      console.error('Error generating PDF:', error);
-      alert('Failed to generate PDF. Error: ' + error.message);
+      console.error("Error generating PDF:", error);
+      alert("Failed to generate PDF. Please try again.");
     } finally {
       setIsDownloading(false);
     }
