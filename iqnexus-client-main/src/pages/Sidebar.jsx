@@ -5,7 +5,6 @@ import {
   GraduationCap,
   BookOpen,
   Award,
-  KeyRound,
   MessageSquare,
   PenTool,
   Settings,
@@ -134,16 +133,9 @@ const Sidebar = () => {
             onClick={closeSidebar}
           />
           <MenuItem
-            icon={<KeyRound size={20} />}
-            text="ANSWER KEY"
-            delay={500}
-            href="/answer-key"
-            onClick={closeSidebar}
-          />
-          <MenuItem
             icon={<MessageSquare size={20} />}
             text="FEEDBACK"
-            delay={600}
+            delay={500}
             href="/feedback"
             onClick={closeSidebar}
           />

@@ -80,7 +80,7 @@ const SubjectSchema = new mongoose.Schema({
   // Legacy: achieversSection, otherSectionsCombined, higherDifficulty, age, rollNumber
   tieBreakOrder: {
     type: [String],
-    default: ["totalMarks", "achieversSection", "otherSectionsCombined", "age", "rollNumber"],
+    default: ["totalMarks", "achieversSection", "otherSectionsCombined", "age"],
   },
 
   // Which section is the "Achievers Section" (for tie-breaking)

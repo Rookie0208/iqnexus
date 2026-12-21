@@ -15,8 +15,6 @@ import Certificates from "./pages/Certificates";
 import Feedback from "./pages/Feedback";
 import PracticeOMR from "./pages/PracticeOMR";
 import Sidebar from "./pages/Sidebar";
-import AnswerKey  from "./pages/AnswerKey";
-
 function App() {
   const user = useSelector((state) => state.auth.user);
   return (
@@ -48,10 +46,7 @@ function App() {
             element={user ? <Certificates /> : <Navigate to="/" replace />}
           />
         
-          <Route
-            path="/answer-key"
-            element={user ? <AnswerKey /> : <Navigate to="/" replace />}
-          />
+          <Route path="/answer-key" element={<Navigate to="/dashboard" replace />} />
           <Route
             path="/feedback"
             element={user ? <Feedback /> : <Navigate to="/" replace />}

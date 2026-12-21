@@ -1,8 +1,10 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import {
+  pdfPerformanceBarText,
+  pdfRatingLabelText,
   ratingBandForPercent,
-  ratingLegendFromScale,
+  ratingLegendForPdf,
   sprRowMeta,
   sumTopicScores,
 } from "./sprUi";
@@ -133,7 +135,7 @@ export async function downloadResultCardPdf(result, options = {}) {
         "PERCENTILE",
         String(resultData.percentile?.toFixed(1) ?? 0),
         "OVERALL RATING",
-        String(result.overallRating || "N/A"),
+        pdfRatingLabelText(result.overallRating) || "N/A",
       ]
     );
   }
@@ -235,37 +237,31 @@ export async function downloadResultCardPdf(result, options = {}) {
       pdf.line(margin, y, pageWidth - margin, y);
       y += 2;
 
-      const perfBarText = (pct) => {
-        const filled = Math.round(Math.min(100, Math.max(0, pct)) / 10);
-        return `${"█".repeat(filled)}${"░".repeat(10 - filled)}`;
-      };
-
       const topicHead = [["#", "TOPIC", "YOUR", "MAX", "%", "RATING", "PERFORMANCE"]];
       const topicBody = topicPerformance.map((topic, i) => {
         const row = sprRowMeta(topic, result.ratingScale);
-        const ratingText = row.emoji ? `${row.emoji} ${row.label}` : row.label;
         return [
           String(i + 1),
           (topic.topicName || `SECTION ${i + 1}`).toUpperCase(),
           String(row.yourScore),
           String(row.maxScore),
           row.displayPct,
-          ratingText,
-          perfBarText(row.rounded),
+          pdfRatingLabelText(row),
+          pdfPerformanceBarText(row.rounded),
         ];
       });
       const totalBand = ratingBandForPercent(resultData.percentage ?? 0, result.ratingScale);
       const totals = sumTopicScores(topicPerformance);
-      const overallRatingText =
-        result.overallRatingDisplay || result.overallRating || totalBand.label;
+      const overallPdfRating =
+        pdfRatingLabelText(result.overallRating) || pdfRatingLabelText(totalBand);
       topicBody.push([
         "",
         "TOTAL",
         String(totals.yourScore),
         String(totals.maxScore),
         `${totalBand.rounded}%`,
-        overallRatingText,
-        perfBarText(totalBand.rounded),
+        overallPdfRating,
+        pdfPerformanceBarText(totalBand.rounded),
       ]);
 
       const ratingFill = (label) => {
@@ -303,15 +299,22 @@ export async function downloadResultCardPdf(result, options = {}) {
           6: { halign: "center", cellWidth: 28, fontSize: 7 },
         },
         didParseCell: (data) => {
+          const isTotalRow =
+            data.section === "body" && data.row.index === topicBody.length - 1;
           if (data.section === "body" && data.column.index === 5) {
-            const raw = String(data.cell.raw || "");
-            const label = raw.replace(/^[^\w\s]+/, "").trim();
-            const [r, g, b] = ratingFill(label);
-            data.cell.styles.textColor = [255, 255, 255];
-            data.cell.styles.fillColor = [r, g, b];
-            data.cell.styles.fontStyle = "bold";
+            const label = String(data.cell.raw || "").trim();
+            if (isTotalRow) {
+              data.cell.styles.textColor = [0, 0, 0];
+              data.cell.styles.fillColor = [237, 233, 254];
+              data.cell.styles.fontStyle = "bold";
+            } else {
+              const [r, g, b] = ratingFill(label);
+              data.cell.styles.textColor = [255, 255, 255];
+              data.cell.styles.fillColor = [r, g, b];
+              data.cell.styles.fontStyle = "bold";
+            }
           }
-          if (data.section === "body" && data.row.index === topicBody.length - 1) {
+          if (isTotalRow && data.column.index !== 5) {
             data.cell.styles.fillColor = [237, 233, 254];
             data.cell.styles.fontStyle = "bold";
           }
@@ -336,7 +339,7 @@ export async function downloadResultCardPdf(result, options = {}) {
   pdf.text("RATING SCALE:", margin, y);
   pdf.setFont("helvetica", "normal");
   pdf.setTextColor(80, 80, 80);
-  pdf.text(ratingLegendFromScale(result.ratingScale), margin, y + 4, {
+  pdf.text(ratingLegendForPdf(result.ratingScale), margin, y + 4, {
     maxWidth: pageWidth - 2 * margin,
   });
   y += 10;

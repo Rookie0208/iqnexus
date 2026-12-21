@@ -39,7 +39,7 @@ const SubjectManagement = () => {
       qualifyingPercentage: 40,
       qualifiesForLevel2: true,
     },
-    tieBreakOrder: ["totalMarks", "achieversSection", "otherSectionsCombined", "age", "rollNumber"],
+    tieBreakOrder: ["totalMarks", "achieversSection", "otherSectionsCombined", "age"],
     achieversSectionIndex: 5,
     higherDifficultyIndex: 4,
     linkedLevel1Subject: "",
@@ -65,7 +65,6 @@ const SubjectManagement = () => {
     "section:7",
     "totalCorrect",
     "totalIncorrect",
-    "rollNumber",
   ];
 
   const tieBreakOptions = [
@@ -200,15 +199,13 @@ const SubjectManagement = () => {
   const addTieBreakStep = (subject, criterion) => {
     if (!criterion) return;
     const order = [...(subject.tieBreakOrder || [])];
-    if (criterion !== "rollNumber" && order.includes(criterion)) return;
-    const withoutRoll = order.filter((c) => c !== "rollNumber");
-    withoutRoll.push(criterion);
-    if (!withoutRoll.includes("rollNumber")) withoutRoll.push("rollNumber");
-    saveTieBreak(subject.code, withoutRoll, subject.achieversSectionIndex, subject.higherDifficultyIndex);
+    if (order.includes(criterion)) return;
+    order.push(criterion);
+    saveTieBreak(subject.code, order, subject.achieversSectionIndex, subject.higherDifficultyIndex);
   };
 
   const applyOlympiadPreset = (subject) => {
-    if (!confirm(`Replace tie-break order for ${subject.code} with olympiad template (total → sections 1–7 → correct → incorrect → roll)?`)) {
+    if (!confirm(`Replace tie-break order for ${subject.code} with olympiad template (total → sections 1–7 → correct → incorrect)?`)) {
       return;
     }
     saveTieBreak(

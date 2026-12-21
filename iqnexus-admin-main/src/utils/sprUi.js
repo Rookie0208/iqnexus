@@ -105,3 +105,36 @@ export function sumTopicScores(topicPerformance = []) {
   const maxScore = topicPerformance.reduce((s, t) => s + (Number(t.totalMarks) || Number(t.totalQuestions) || 0), 0);
   return { yourScore, maxScore };
 }
+
+/** jsPDF: performance as tenths (e.g. 87% → 9/10). */
+export function pdfPerformanceBarText(percent) {
+  const filled = Math.round(Math.min(100, Math.max(0, Number(percent) || 0)) / 10);
+  return `${filled}/10`;
+}
+
+/** jsPDF: rating text without emoji (standard fonts cannot render emoji). */
+const PDF_STRIP_EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu;
+
+export function pdfRatingLabelText(rowMeta) {
+  if (!rowMeta) return "";
+  if (typeof rowMeta === "string") {
+    return rowMeta.replace(PDF_STRIP_EMOJI_RE, "").trim();
+  }
+  return String(rowMeta.label || "").trim();
+}
+
+/** Rating scale legend for PDF (labels only, no emoji). */
+export function ratingLegendForPdf(ratingScale) {
+  const bands = normalizeBands(ratingScale);
+  return bands
+    .map((b) => {
+      const max =
+        b.max != null && b.max < 100
+          ? `${b.min}-${b.max}%`
+          : b.min >= 90
+            ? `${b.min}-100%`
+            : `${b.min}%+`;
+      return `${b.label} (${max})`;
+    })
+    .join(" | ");
+}

@@ -10,7 +10,6 @@ export const DEFAULT_TIE_BREAK_ORDER = [
   "achieversSection",
   "otherSectionsCombined",
   "age",
-  "rollNumber",
 ];
 
 /** Recommended olympiad-style chain (configure via Subject Management) */
@@ -25,7 +24,6 @@ export const OLYMPIAD_TIE_BREAK_TEMPLATE = [
   "section:7",
   "totalCorrect",
   "totalIncorrect",
-  "rollNumber",
 ];
 
 export const VALID_TIE_BREAK_CRITERIA = [
@@ -115,7 +113,8 @@ export function totalIncorrectForStudent(student, resultKey) {
 }
 
 /**
- * Normalize tie-break order: ensure rollNumber at end; legacy filler only when no section:N steps.
+ * Normalize tie-break order: legacy filler only when no section:N steps.
+ * Does not append rollNumber — use only when explicitly configured in subject tieBreakOrder.
  */
 export function normalizeTieBreakOrder(order) {
   const base =
@@ -137,9 +136,6 @@ export function normalizeTieBreakOrder(order) {
     base.splice(ai >= 0 ? ai + 1 : 1, 0, "otherSectionsCombined");
   }
 
-  if (!base.includes("rollNumber")) {
-    base.push("rollNumber");
-  }
   return base;
 }
 
@@ -231,5 +227,5 @@ export function compareStudents(a, b, tieBreakOrder, resultKey, subjectConfig = 
     if (diff !== 0) return diff;
   }
 
-  return compareRollNumbers(a, b);
+  return 0;
 }
