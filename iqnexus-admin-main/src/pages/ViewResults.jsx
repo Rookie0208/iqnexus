@@ -756,7 +756,7 @@ const ViewResults = () => {
             : 'bg-blue-50 border-blue-200'
         }`}>
           <p className={currentConfig?.isPublished ? 'text-green-800' : 'text-blue-800'}>
-            Showing <strong>{results.length}</strong> of <strong>{totalCount}</strong> results
+            Showing <strong>{results.length}</strong> of <strong>{totalCount}</strong> students
             {selectedSubject && <span> for <strong>{selectedSubject.label}</strong></span>}
           </p>
           {currentConfig?.isPublished ? (
@@ -1148,6 +1148,7 @@ const ViewResults = () => {
                 <th className="px-4 py-3 text-left font-semibold">School</th>
                 <th className="px-4 py-3 text-center font-semibold">Class</th>
                 <th className="px-4 py-3 text-center font-semibold">Section</th>
+                <th className="px-4 py-3 text-center font-semibold">Attendance</th>
                 <th className="px-4 py-3 text-center font-semibold bg-green-600">SCORE</th>
                 <th className="px-4 py-3 text-center font-semibold bg-green-600">%</th>
                 <th className="px-4 py-3 text-center font-semibold bg-purple-600">INT'L RANK</th>
@@ -1161,7 +1162,7 @@ const ViewResults = () => {
             <tbody className="divide-y divide-gray-200">
               {isLoading ? (
                 <tr>
-                  <td colSpan={15} className="px-4 py-12 text-center text-gray-500">
+                  <td colSpan={16} className="px-4 py-12 text-center text-gray-500">
                     <div className="flex items-center justify-center gap-2">
                       <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
                       Loading results...
@@ -1170,7 +1171,7 @@ const ViewResults = () => {
                 </tr>
               ) : results.length === 0 ? (
                 <tr>
-                  <td colSpan={15} className="px-4 py-12 text-center text-gray-500">
+                  <td colSpan={16} className="px-4 py-12 text-center text-gray-500">
                     <div className="flex flex-col items-center gap-3">
                       {fetchMessage ? (
                         <>
@@ -1199,21 +1200,32 @@ const ViewResults = () => {
                   </td>
                 </tr>
               ) : (
-                results.map((result, index) => (
+                results.map((result, index) => {
+                  const noResult =
+                    result.hasResult === false || result.attendance === "No result";
+                  return (
                   <tr 
                     key={`${result.rollNo}-${index}`}
-                    className={`hover:bg-blue-50 transition-colors ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}`}
+                    className={`hover:bg-blue-50 transition-colors ${
+                      noResult ? "bg-slate-50/80 text-gray-600" : index % 2 === 0 ? "bg-white" : "bg-gray-50"
+                    }`}
                   >
                     <td className="px-4 py-3 text-center">
                       <button
                         onClick={() => handleViewResult(result)}
-                        disabled={isLoadingResult || !hasExamConfig}
+                        disabled={isLoadingResult || !hasExamConfig || noResult}
                         className={`flex items-center gap-1 px-3 py-1.5 rounded-lg transition-colors text-xs font-medium mx-auto ${
-                          hasExamConfig 
+                          hasExamConfig && !noResult
                             ? "bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-400" 
                             : "bg-red-100 text-red-600 cursor-not-allowed"
                         }`}
-                        title={hasExamConfig ? "View detailed result" : "Configure exam first to view results"}
+                        title={
+                          noResult
+                            ? "No result uploaded for this subject"
+                            : hasExamConfig
+                              ? "View detailed result"
+                              : "Configure exam first to view results"
+                        }
                       >
                         <FileText size={14} />
                         {hasExamConfig ? "View" : "No Config"}
@@ -1239,13 +1251,32 @@ const ViewResults = () => {
                     </td>
                     <td className="px-4 py-3 text-center text-gray-700">{result.studentClass || '-'}</td>
                     <td className="px-4 py-3 text-center text-gray-700">{result.section || '-'}</td>
-                    <td className="px-4 py-3 text-center">
-                      <span className="px-3 py-1 bg-green-100 text-green-800 rounded-lg font-bold">
-                        {result.score ?? 0}
+                    <td className="px-4 py-3 text-center text-xs">
+                      <span
+                        className={`px-2 py-1 rounded-full font-medium ${
+                          noResult
+                            ? "bg-gray-100 text-gray-600"
+                            : result.attendance === "Absent"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {result.attendance || "—"}
                       </span>
                     </td>
+                    <td className="px-4 py-3 text-center">
+                      {noResult ? (
+                        <span className="text-gray-400">—</span>
+                      ) : (
+                        <span className="px-3 py-1 bg-green-100 text-green-800 rounded-lg font-bold">
+                          {result.score ?? 0}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-center font-medium text-green-700">
-                      {result.percentage?.toFixed(1) || 0}%
+                      {noResult
+                        ? "—"
+                        : `${Number(result.percentage ?? 0).toFixed(1)}%`}
                     </td>
                     <td className="px-4 py-3 text-center font-medium text-purple-700">
                       {result.internationalRank > 0 ? result.internationalRank : '-'}
@@ -1266,7 +1297,8 @@ const ViewResults = () => {
                       {result.sectionRank > 0 ? result.sectionRank : '-'}
                     </td>
                   </tr>
-                ))
+                );
+                })
               )}
             </tbody>
           </table>

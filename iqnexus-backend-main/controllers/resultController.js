@@ -29,6 +29,15 @@ import {
   resolveCalendarYear,
   applyCalendarYearFilter,
 } from "../utils/resolveCalendarYear.js";
+import {
+  buildViewResultsListQuery,
+  buildViewResultsSortObject,
+  VIEW_RESULTS_STUDENT_PROJECTION,
+  loadSchoolMapForStudents,
+  mapStudentsToViewResultRows,
+  viewResultRowToExcelColumns,
+  describeViewResultsQuery,
+} from "../utils/viewResultsList.js";
 
 // Exam code mapping from display codes to internal field names
 const examFieldMap = {
@@ -705,9 +714,8 @@ export const getResult = async (req, res) => {
  * Get all results with filters for admin panel
  * Filters: school, class, section, subject, rollNo (search)
  * Sorting: score, internationalRank, nationalRank, cityRank, schoolRank, classRank, sectionRank
- * Only shows students who have:
- * 1. Registered for the exam (exam field = "1")
- * 2. Have result data with attendance = "PRESENT"
+ * Lists all students for session + filters; subject result shown when uploaded.
+ * UI and Excel share buildViewResultsListQuery (see utils/viewResultsList.js).
  */
 export const getAllResults = async (req, res) => {
   try {
@@ -724,15 +732,20 @@ export const getAllResults = async (req, res) => {
       limit = 50
     } = req.query;
 
-    // Get the result field key for the subject
-    const resultKey = subject ? (examFieldMap[subject] || subject) : null;
+    const listCtx = await buildViewResultsListQuery({
+      schoolCode,
+      studentClass,
+      section,
+      subject,
+      rollNo,
+      calendarYear,
+    });
 
-    if (!resultKey) {
+    if (listCtx.error === "SUBJECT_REQUIRED" || !listCtx.resultKey) {
       return res.status(400).json({ error: "Subject is required" });
     }
 
-    const isKG = isKGExam(subject);
-    const StudentModel = isKG ? KINDERGARTEN_STUDENT : STUDENT_LATEST;
+    const { query, resultKey, StudentModel } = listCtx;
 
     // Check if exam config exists for this subject
     const { ResultConfig } = await import("../models/resultConfigModel.js");
@@ -749,239 +762,40 @@ export const getAllResults = async (req, res) => {
       });
     }
 
-    // Build query
-    const query = {};
-    const yearLabel = await resolveCalendarYear(calendarYear);
-    applyCalendarYearFilter(query, yearLabel);
-    
-    if (schoolCode && schoolCode !== 'all') {
-      query.schoolCode = Number(schoolCode);
-    }
-    
-    if (isKG) {
-      Object.assign(query, kgClassFilter(studentClass === "all" ? null : studentClass));
-    } else if (studentClass && studentClass !== 'all') {
-      query.class = studentClass;
-    }
-    
-    if (section && section !== 'all') {
-      query.section = section;
-    }
-    
-    if (rollNo) {
-      query.rollNo = { $regex: rollNo, $options: 'i' };
-    }
-
-    // Show only students who actually have result data uploaded
-    query[`result.${resultKey}.total.score`] = { $exists: true };
-
-    // For non-KG students, filter by admit cards
-    if (!isKG) {
-    // Get list of student IDs/mobNos that have admit cards generated
-    const mongooseModule = await import("mongoose");
-    const db = mongooseModule.default.connection.db;
-    const admitCardsCollection = db.collection("admitCards.files");
-    
-    // Get all mobile numbers from admit cards
-    const admitCards = await admitCardsCollection.find({}).project({ "metadata.mobNo": 1 }).toArray();
-    const admitCardMobNos = admitCards.map(ac => ac.metadata?.mobNo).filter(Boolean);
-    
-    // Filter to only students who have admit cards
-    if (admitCardMobNos.length > 0) {
-      query.mobNo = { $in: admitCardMobNos };
-    } else {
-      // No admit cards exist at all - return warning
-      return res.status(200).json({
-        success: true,
-        data: [],
-        noAdmitCards: true,
-        message: "No admit cards have been generated yet. Please generate admit cards first before viewing or uploading results.",
-        hasExamConfig: !!examConfig,
-        examConfig: examConfig
-          ? {
-              topicNames: examConfig.topicNames,
-              topicCount: examConfig.topicCount,
-              isPublished: examConfig.isPublished,
-              ratingScale: examConfig.ratingScale,
-              rankVisibility: examConfig.rankVisibility,
-            }
-          : null,
-        pagination: {
-          currentPage: Number(page),
-          totalPages: 0,
-          totalCount: 0,
-          limit: Number(limit)
-        }
-      });
-    }
-    }
-
-    // Build the projection
     const projection = {
-      rollNo: 1,
-      "Student's Name": 1,
-      "Father's Name": 1,
-      studentName: 1,
-      fatherName: 1,
-      class: 1,
-      section: 1,
-      schoolCode: 1,
-      school: 1,
-      city: 1,
-      country: 1,
-      _id: 1
+      ...VIEW_RESULTS_STUDENT_PROJECTION,
+      [`result.${resultKey}`]: 1,
+      [resultKey]: 1,
     };
 
-    // Include the result for this subject
-    projection[`result.${resultKey}`] = 1;
-    // Include the exam registration field
-    projection[resultKey] = 1;
-
-    // Calculate skip for pagination
     const skip = (Number(page) - 1) * Number(limit);
 
-    // Get total count for pagination
     const totalCount = await StudentModel.countDocuments(query);
 
-    // Build sort object
-    let sortField = sortBy;
-    if (resultKey && sortBy.startsWith('total.')) {
-      sortField = `result.${resultKey}.${sortBy}`;
-    } else if (resultKey && ['internationalRank', 'nationalRank', 'cityRank', 'schoolRank', 'classRank', 'sectionRank'].includes(sortBy)) {
-      sortField = `result.${resultKey}.ranks.${sortBy}`;
-    }
-    
-    const sortObj = {};
-    sortObj[sortField] = sortOrder === 'asc' ? 1 : -1;
+    const sortObj = buildViewResultsSortObject(resultKey, sortBy, sortOrder);
 
-    // Fetch results
     const students = await StudentModel.find(query, projection)
       .sort(sortObj)
       .skip(skip)
       .limit(Number(limit))
       .lean();
 
-    // Get all school info for city/country lookups
-    const schoolCodes = [...new Set(students.map(s => s.schoolCode))];
-    const schools = await School.find({ schoolCode: { $in: schoolCodes } }).lean();
-    const schoolMap = {};
-    schools.forEach(s => { schoolMap[s.schoolCode] = s; });
+    const schoolMap = await loadSchoolMapForStudents(students);
 
-    // Helper function to calculate rank using database count (accurate global rank)
-    const calculateGlobalRank = async (studentScore, additionalQuery = {}) => {
-      if (studentScore <= 0) return 0;
-      const higherCount = await StudentModel.countDocuments({
-        ...additionalQuery,
-        [`result.${resultKey}.attendance`]: "PRESENT",
-        [`result.${resultKey}.total.score`]: { $gt: studentScore }
-      });
-      return higherCount + 1;
-    };
+    const results = await mapStudentsToViewResultRows(
+      students,
+      { subject, resultKey, StudentModel },
+      schoolMap
+    );
 
-    // Transform results for display with calculated ranks
-    const results = await Promise.all(students.map(async (student) => {
-      const resultData = resultKey ? student.result?.[resultKey] : null;
-      const studentScore = resultData?.total?.score ?? 0;
-      const schoolInfo = schoolMap[student.schoolCode] || {};
-      const studentCity = schoolInfo.city || student.city || '';
-      const studentCountry = schoolInfo.country || 'INDIA';
-      
-      // Get school codes for city and country for rank calculation
-      let citySchoolCodes = [];
-      let countrySchoolCodes = [];
-      
-      if (studentCity) {
-        const citySchools = await School.find({ city: studentCity }).distinct('schoolCode');
-        citySchoolCodes = citySchools;
-      }
-      
-      if (studentCountry) {
-        const countrySchools = await School.find({ country: studentCountry }).distinct('schoolCode');
-        countrySchoolCodes = countrySchools;
-      }
-
-      let intlRank = 0, nationalRank = 0, cityRank = 0, schoolRank = 0, classRank = 0, sectionRank = 0;
-      const stored = resultData?.ranks;
-      const hasStored =
-        stored &&
-        (stored.internationalRank > 0 ||
-          stored.nationalRank > 0 ||
-          stored.schoolRank > 0);
-
-      if (isAbsentAttendance(resultData?.attendance)) {
-        // ranks stay 0
-      } else if (hasStored) {
-        intlRank = stored.internationalRank || 0;
-        nationalRank = stored.nationalRank || 0;
-        cityRank = stored.cityRank || 0;
-        schoolRank = stored.schoolRank || 0;
-        classRank = stored.classRank || 0;
-        sectionRank = stored.sectionRank || 0;
-      } else if (resultData?.attendance === "PRESENT" && studentScore > 0) {
-        [intlRank, nationalRank, cityRank, schoolRank, classRank, sectionRank] = await Promise.all([
-          // International Rank - All students globally
-          calculateGlobalRank(studentScore, {}),
-          // National Rank - Same country
-          countrySchoolCodes.length > 0 
-            ? calculateGlobalRank(studentScore, { schoolCode: { $in: countrySchoolCodes } })
-            : Promise.resolve(0),
-          // City Rank - Same city
-          citySchoolCodes.length > 0 
-            ? calculateGlobalRank(studentScore, { schoolCode: { $in: citySchoolCodes } })
-            : Promise.resolve(0),
-          // School Rank
-          calculateGlobalRank(studentScore, { schoolCode: student.schoolCode }),
-          // Class Rank
-          calculateGlobalRank(studentScore, { schoolCode: student.schoolCode, class: student.class }),
-          // Section Rank
-          calculateGlobalRank(studentScore, { schoolCode: student.schoolCode, class: student.class, section: student.section })
-        ]);
-      }
-
-      return {
-        rollNo: student.rollNo,
-        studentName: student["Student's Name"] || student.studentName,
-        fatherName: student["Father's Name"] || student.fatherName,
-        studentClass: student.class,
-        section: student.section,
-        schoolCode: student.schoolCode,
-        schoolName: schoolInfo.schoolName || student.school,
-        city: studentCity,
-        country: studentCountry,
-        subject: subject || 'N/A',
-        examDate: resultData?.examDate || '',
-        attendance: isAbsentAttendance(resultData?.attendance)
-          ? 'Absent'
-          : resultData?.attendance || 'N/A',
-        score: studentScore,
-        percentage: resultData?.total?.percentage ?? 0,
-        correctCount: resultData?.total?.correctCount ?? 0,
-        totalCount: resultData?.total?.totalCount ?? 0,
-        unAttempted: resultData?.total?.unAttempted ?? 0,
-        rank: resultData?.total?.rank ?? 0,
-        // Calculated ranks from database
-        internationalRank: intlRank,
-        nationalRank: nationalRank,
-        cityRank: cityRank,
-        schoolRank: schoolRank,
-        classRank: classRank,
-        sectionRank: sectionRank,
-        passOrFail: resultData?.passOrFail || 'N/A',
-        prize: resultData?.prize || '',
-        // Section-wise data (legacy keys + dynamic sections[])
-        section1: resultData?.section1 || null,
-        section2: resultData?.section2 || null,
-        section3: resultData?.section3 || null,
-        section4: resultData?.section4 || null,
-        section5: resultData?.section5 || null,
-        sections: getResultSections(resultData),
-        scoringPattern: resultData?.scoringPattern || null,
-      };
+    const resultsForApi = results.map((row) => ({
+      ...row,
+      totalCount: row.totalQuestions,
     }));
 
     res.status(200).json({
       success: true,
-      data: results,
+      data: resultsForApi,
       hasExamConfig: !!examConfig,
       examConfig: examConfig
         ? {
@@ -1026,7 +840,7 @@ export const getSchoolsForFilter = async (req, res) => {
 };
 
 /**
- * Export results to Excel
+ * Export results to Excel (same query + row mapping as GET /view-results).
  */
 export const exportResultsToExcel = async (req, res) => {
   try {
@@ -1041,167 +855,78 @@ export const exportResultsToExcel = async (req, res) => {
       sortOrder = 'desc'
     } = req.query;
 
-    // Build query (same as getAllResults)
-    const query = {};
-    const yearLabel = await resolveCalendarYear(calendarYear);
-    applyCalendarYearFilter(query, yearLabel);
-    
-    if (schoolCode && schoolCode !== 'all') {
-      query.schoolCode = Number(schoolCode);
-    }
-    
-    if (studentClass && studentClass !== 'all') {
-      query.class = studentClass;
-    }
-    
-    if (section && section !== 'all') {
-      query.section = section;
-    }
-    
-    if (rollNo) {
-      query.rollNo = { $regex: rollNo, $options: 'i' };
-    }
-
-    const resultKey = subject ? (examFieldMap[subject] || subject) : null;
-    const isKG = isKGExam(subject);
-    const StudentModel = isKG ? KINDERGARTEN_STUDENT : STUDENT_LATEST;
-
-    if (isKG) {
-      Object.assign(query, kgStudentsClassQuery());
-    }
-
-    if (resultKey) {
-      query[`result.${resultKey}.total.score`] = { $exists: true };
-    }
-
-    // Build sort object
-    let sortField = sortBy;
-    if (resultKey && sortBy.startsWith('total.')) {
-      sortField = `result.${resultKey}.${sortBy}`;
-    } else if (resultKey && ['internationalRank', 'nationalRank', 'cityRank', 'schoolRank', 'classRank', 'sectionRank'].includes(sortBy)) {
-      sortField = `result.${resultKey}.ranks.${sortBy}`;
-    }
-    const sortObj = {};
-    sortObj[sortField] = sortOrder === 'asc' ? 1 : -1;
-
-    // Fetch all matching results (no pagination for export)
-    const students = await StudentModel.find(query).sort(sortObj).lean();
-
-    // Get all school info for city/country lookups (handle both Number and String schoolCode)
-    const rawSchoolCodes = [...new Set(students.map(s => s.schoolCode))];
-    const schoolCodeNumbers = rawSchoolCodes.map(c => Number(c));
-    const schoolCodeStrings = rawSchoolCodes.map(c => String(c));
-    const schools = await School.find({ 
-      schoolCode: { $in: [...schoolCodeNumbers, ...schoolCodeStrings] } 
-    }).lean();
-    const schoolMap = {};
-    schools.forEach(s => { 
-      schoolMap[Number(s.schoolCode)] = s; 
-      schoolMap[String(s.schoolCode)] = s; 
+    const listCtx = await buildViewResultsListQuery({
+      schoolCode,
+      studentClass,
+      section,
+      subject,
+      rollNo,
+      calendarYear,
     });
 
-    // Helper function to calculate rank using database count
-    const calculateGlobalRank = async (studentScore, additionalQuery = {}) => {
-      if (studentScore <= 0) return 0;
-      const higherCount = await StudentModel.countDocuments({
-        ...additionalQuery,
-        [`result.${resultKey}.attendance`]: "PRESENT",
-        [`result.${resultKey}.total.score`]: { $gt: studentScore }
-      });
-      return higherCount + 1;
+    if (listCtx.error === "SUBJECT_REQUIRED" || !listCtx.resultKey) {
+      return res.status(400).json({ error: "Subject is required" });
+    }
+
+    const { query, resultKey, StudentModel, yearLabel, subject: subjectCode } = listCtx;
+
+    const sortObj = buildViewResultsSortObject(resultKey, sortBy, sortOrder);
+
+    const projection = {
+      ...VIEW_RESULTS_STUDENT_PROJECTION,
+      [`result.${resultKey}`]: 1,
     };
 
-    // Transform for Excel export with rank calculations
-    const excelData = await Promise.all(students.map(async (student) => {
-      const resultData = resultKey ? student.result?.[resultKey] : null;
-      const studentScore = resultData?.total?.score ?? 0;
-      const schoolInfo = schoolMap[student.schoolCode] || {};
-      const studentCity = schoolInfo.city || student.city || '';
-      const studentCountry = schoolInfo.country || 'INDIA';
+    const students = await StudentModel.find(query, projection).sort(sortObj).lean();
 
-      // Get school codes for city and country for rank calculation
-      let citySchoolCodes = [];
-      let countrySchoolCodes = [];
+    const schoolMap = await loadSchoolMapForStudents(students);
 
-      if (studentCity) {
-        const citySchools = await School.find({ city: studentCity }).distinct('schoolCode');
-        citySchoolCodes = citySchools;
-      }
+    const rows = await mapStudentsToViewResultRows(
+      students,
+      { subject: subjectCode, resultKey, StudentModel },
+      schoolMap
+    );
 
-      if (studentCountry) {
-        const countrySchools = await School.find({ country: studentCountry }).distinct('schoolCode');
-        countrySchoolCodes = countrySchools;
-      }
+    const excelData = rows.map(viewResultRowToExcelColumns);
 
-      let intlRank = 0, nationalRank = 0, cityRank = 0, schRank = 0, clsRank = 0, secRank = 0;
-      const stored = resultData?.ranks;
-      const hasStored =
-        stored &&
-        (stored.internationalRank > 0 ||
-          stored.nationalRank > 0 ||
-          stored.schoolRank > 0);
+    console.info(
+      "[export-results]",
+      JSON.stringify(describeViewResultsQuery(query, resultKey, yearLabel)),
+      `rows=${excelData.length}`
+    );
 
-      if (isAbsentAttendance(resultData?.attendance)) {
-        // zeros
-      } else if (hasStored) {
-        intlRank = stored.internationalRank || 0;
-        nationalRank = stored.nationalRank || 0;
-        cityRank = stored.cityRank || 0;
-        schRank = stored.schoolRank || 0;
-        clsRank = stored.classRank || 0;
-        secRank = stored.sectionRank || 0;
-      } else if (resultData?.attendance === "PRESENT" && studentScore > 0) {
-        [intlRank, nationalRank, cityRank, schRank, clsRank, secRank] = await Promise.all([
-          calculateGlobalRank(studentScore, {}),
-          countrySchoolCodes.length > 0
-            ? calculateGlobalRank(studentScore, { schoolCode: { $in: countrySchoolCodes } })
-            : Promise.resolve(0),
-          citySchoolCodes.length > 0
-            ? calculateGlobalRank(studentScore, { schoolCode: { $in: citySchoolCodes } })
-            : Promise.resolve(0),
-          calculateGlobalRank(studentScore, { schoolCode: student.schoolCode }),
-          calculateGlobalRank(studentScore, { schoolCode: student.schoolCode, class: student.class }),
-          calculateGlobalRank(studentScore, { schoolCode: student.schoolCode, class: student.class, section: student.section })
-        ]);
-      }
-
-      return {
-        "fatherName": student["Father's Name"] || student.fatherName || '',
-        "city name": studentCity,
-        "country name": studentCountry,
-        "subject": subject || '',
-        "exam date": resultData?.examDate || '',
-        "SRORE": studentScore,
-        "INTERNATION RANK": intlRank,
-        "national rank": nationalRank,
-        "city rank": cityRank,
-        "school rank": schRank,
-        "class rank": clsRank,
-        "SECTION RANK": secRank,
-        "prize": resultData?.prize || ''
-      };
-    }));
-
-    // Create workbook and worksheet
     const worksheet = xlsx.utils.json_to_sheet(excelData);
     const workbook = xlsx.utils.book_new();
     xlsx.utils.book_append_sheet(workbook, worksheet, "Results");
 
-    // Set column widths
     const colWidths = [
-      { wch: 25 }, // fatherName
-      { wch: 15 }, // city name
-      { wch: 15 }, // country name
-      { wch: 12 }, // subject
-      { wch: 12 }, // exam date
-      { wch: 10 }, // SRORE
-      { wch: 20 }, // INTERNATION RANK
-      { wch: 15 }, // national rank
-      { wch: 12 }, // city rank
-      { wch: 12 }, // school rank
-      { wch: 12 }, // class rank
-      { wch: 15 }, // SECTION RANK
-      { wch: 10 }, // prize
+      { wch: 14 },
+      { wch: 10 },
+      { wch: 12 },
+      { wch: 28 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 10 },
+      { wch: 28 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 8 },
+      { wch: 10 },
+      { wch: 12 },
+      { wch: 10 },
+      { wch: 8 },
+      { wch: 8 },
+      { wch: 10 },
+      { wch: 8 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 10 },
+      { wch: 14 },
     ];
     worksheet['!cols'] = colWidths;
 
